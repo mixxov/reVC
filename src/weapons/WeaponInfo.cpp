@@ -131,6 +131,7 @@ CWeaponInfo::Initialise(void)
 		aWeaponInfo[i].m_fAnimBreakout = 0.0f;
 		aWeaponInfo[i].m_Flags = WEAPONFLAG_USE_GRAVITY | WEAPONFLAG_SLOWS_DOWN | WEAPONFLAG_RAND_SPEED | WEAPONFLAG_EXPANDS | WEAPONFLAG_EXPLODES;
 		aWeaponInfo[i].m_nWeaponSlot = WEAPONSLOT_UNARMED;
+		aWeaponInfo[i].m_nModelId = aWeaponInfo[i].m_nModel2Id = -1;
 	}
 	debug("Loading weapon data...\n");
 	LoadWeaponData();
@@ -153,14 +154,17 @@ CWeaponInfo::LoadWeaponData(void)
 	int lp, linelen;
 		
 	CFileMgr::SetDir("DATA");
-	buflen = CFileMgr::LoadFile("WEAPON.DAT", work_buff, sizeof(work_buff), "r");
+	const int bytes = CFileMgr::LoadFile("WEAPON.DAT", work_buff, sizeof(work_buff), "r");
+	if (bytes <= 0) return;
+	buflen = bytes;
 
 	for (bp = 0; bp < buflen; ) {
 		// read file line by line
-		for (linelen = 0; work_buff[bp] != '\n' && bp < buflen; bp++) {
-			line[linelen++] = work_buff[bp];
+		for (linelen = 0; bp < buflen && work_buff[bp] != '\n'; bp++) {
+			if (linelen < int(sizeof(line))) line[linelen++] = work_buff[bp];
 		}
 		bp++;
+		if (linelen == sizeof(line)) continue;
 		line[linelen] = '\0';
 
 		// skip white space
@@ -184,9 +188,9 @@ CWeaponInfo::LoadWeaponData(void)
 		fireType[0] = '\0';
 		fireOffsetY = 0.0f;
 		fireOffsetZ = 0.0f;
-		sscanf(
+		const int fields = sscanf(
 			&line[lp],
-			"%s %s %f %d %d %d %d %f %f %f %f %f %f %f %s %f %f %f %f %f %f %f %d %d %x %d",
+			"%31s %31s %f %d %d %d %d %f %f %f %f %f %f %f %31s %f %f %f %f %f %f %f %d %d %x %d",
 			weaponName,
 			fireType,
 			&range,
@@ -217,7 +221,15 @@ CWeaponInfo::LoadWeaponData(void)
 		if (strncmp(weaponName, "ENDWEAPONDATA", 13) == 0)
 			return;
 
+		if (fields != 26) continue;
 		weaponType = FindWeaponType(weaponName);
+		if (strcmp(ms_aWeaponNames[weaponType], weaponName)) continue;
+		auto validModel = [](int id) {
+			return id >= 0 && id < MODELINFOSIZE && CModelInfo::GetModelInfo(id) &&
+			       CModelInfo::GetModelInfo(id)->GetModelType() == MITYPE_WEAPON;
+		};
+		if (!validModel(modelId)) modelId = -1;
+		if (!validModel(modelId2)) modelId2 = -1;
 
 		CVector vecFireOffset(fireOffsetX, fireOffsetY, fireOffsetZ);
 
@@ -252,7 +264,7 @@ CWeaponInfo::LoadWeaponData(void)
 		else if (weaponType == WEAPONTYPE_DETONATOR_GRENADE)
 			modelId = MI_BOMB;
 
-		if (modelId != -1)
+		if (validModel(modelId))
 			((CWeaponModelInfo*)CModelInfo::GetModelInfo(modelId))->SetWeaponInfo(weaponType);
 
 		for (int i = 0; i < NUM_ANIM_ASSOC_GROUPS; i++) {

@@ -42,7 +42,26 @@ newoption {
 	description = "Don't print full paths into binary"
 }
 
+newoption {
+	trigger     = "with-br",
+	description = "Build with the Black Russia asset loader (default: on)"
+}
+
+newoption {
+	trigger     = "no-br",
+	description = "Build without the Black Russia asset loader"
+}
+
 require("autoconf")
+
+-- The Black Russia asset loader (src/extras/custom/br) is part of the game
+-- on every platform: it reads the .bpc/.mod cache that replaces the GTA3
+-- city. --no-br turns it off for builds that must stay on the original map.
+if _OPTIONS["no-br"] then
+	BR_ASSETS = 0
+else
+	BR_ASSETS = 1
+end
 
 if(_OPTIONS["with-librw"]) then
 	Librw = "vendor/librw"
@@ -381,6 +400,30 @@ local function addSrcFiles( prefix )
 	return prefix .. "/*cpp", prefix .. "/*.h", prefix .. "/*.c", prefix .. "/*.ico", prefix .. "/*.rc"
 end
 
+-- zlib: the Black Russia .bpc containers are ZIP archives with deflate
+-- members, so the loader needs an inflate implementation. The upstream
+-- reVC build has no zlib dependency, so a trimmed copy is vendored
+-- (vendor/zlib) and built as a static library.
+if BR_ASSETS == 1 then
+project "zlib"
+	kind "StaticLib"
+	targetname "zlibstatic"
+	targetdir "bin/%{cfg.platform}/%{cfg.buildcfg}"
+
+	files { "vendor/zlib/*.c" }
+	files { "vendor/zlib/*.h" }
+	includedirs { "vendor/zlib" }
+
+	-- MSVC has no off_t, so zlib falls back to long (2 GiB limit) for the
+	-- file offsets. The BR containers can be larger than that, so ask for the
+	-- 64-bit variant explicitly.
+	defines { "Z_LARGE64", "Z_HAVE_STDARG_H" }
+
+	filter "platforms:win*"
+		defines { "_CRT_SECURE_NO_WARNINGS", "_CRT_NONSTDC_NO_DEPRECATE" }
+	filter {}
+end
+
 project "reVC"
 	kind "WindowedApp"
 	targetname "reVC"
@@ -445,6 +488,15 @@ project "reVC"
 		dependson "librw"
 	end
 
+	if BR_ASSETS == 1 then
+		dependson "zlib"
+		defines { "BR_ASSETS=1", "BR_HAVE_ZLIB" }
+		includedirs { "vendor/zlib" }
+		links { "zlibstatic" }
+	else
+		defines { "BR_ASSETS=0" }
+	end
+
 	files { addSrcFiles("src") }
 	files { addSrcFiles("src/animation") }
 	files { addSrcFiles("src/audio") }
@@ -468,6 +520,10 @@ project "reVC"
 	files { addSrcFiles("src/vehicles") }
 	files { addSrcFiles("src/weapons") }
 	files { addSrcFiles("src/extras") }
+	files { addSrcFiles("src/extras/custom/br") }
+	-- The BR offline self-test has its own main() and is a standalone tool;
+	-- it must not be linked into the game executable.
+	removefiles { "src/extras/custom/br/br_selftest.cpp" }
 	if(not _OPTIONS["no-git-hash"]) then
 		files { "src/extras/GitSHA1.cpp" } -- this won't be in repo in first build
 	else
@@ -497,6 +553,7 @@ project "reVC"
 	includedirs { "src/vehicles" }
 	includedirs { "src/weapons" }
 	includedirs { "src/extras" }
+	includedirs { "src/extras/custom/br" }
 
 	filter "action:xcode4"
 		externalincludedirs { "src/audio/eax", "src/fakerw", Librw }

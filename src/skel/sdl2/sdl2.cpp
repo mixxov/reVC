@@ -37,6 +37,10 @@ long _dwOperatingSystemVersion;
 extern char* StorageRootBuffer;
 #endif
 
+#if BR_ASSETS
+#include "br_catalog.h"
+#endif
+
 #define MAX_SUBSYSTEMS		(16)
 
 rw::EngineOpenParams openParams;
@@ -267,6 +271,7 @@ psInitialize(void)
 
     CFileMgr::Initialise();
 
+
 #ifdef PS2_MENU
     CPad::Initialise();
 	CPad::GetPad(0)->Mode = 0;
@@ -324,6 +329,7 @@ psInitialize(void)
 #endif
 
     _psInitializeVibration();
+
 
     gGameState = GS_START_UP;
     TRACE("gGameState = GS_START_UP");
@@ -477,6 +483,7 @@ psSelectDevice()
 
     RwBool modeFound = FALSE;
 
+
     if (!useDefault)
     {
         GnumSubSystems = RwEngineGetNumSubSystems();
@@ -577,18 +584,43 @@ psSelectDevice()
         RwInt32 bestWidth = -1;
         RwInt32 bestHeight = -1;
         RwInt32 bestDepth = -1;
+        RwInt32 fallbackFsMode = -1;
+        RwInt32 fallbackArea = -1;
         for(GcurSelVM = 0; GcurSelVM < RwEngineGetNumVideoModes(); GcurSelVM++){
             RwEngineGetVideoModeInfo(&vm, GcurSelVM);
+
 
             if (!(vm.flags & rwVIDEOMODEEXCLUSIVE)){
                 bestWndMode = GcurSelVM;
             } else {
+                // Remember the biggest exclusive mode as a fallback: the
+                // "must fit inside the requested size" test below is strict
+                // about both axes, and a mode whose width/height are swapped
+                // relative to the requested ones (which is what SDL reports
+                // while the activity is still in portrait) never matches.
+                // Failing the whole RenderWare init over that is a much
+                // worse outcome than running at a slightly different size.
+                RwInt32 area = vm.width * vm.height;
+                if (area > fallbackArea) {
+                    fallbackArea = area;
+                    fallbackFsMode = GcurSelVM;
+                }
+
                 // try the largest one that isn't larger than what we wanted
-                if(vm.width >= bestWidth && vm.width <= FrontEndMenuManager.m_nPrefsWidth &&
-                   vm.height >= bestHeight && vm.height <= FrontEndMenuManager.m_nPrefsHeight &&
+                // (the mode may be listed rotated, so accept either axis order)
+                bool fitsDirect = vm.width  >= bestWidth  && vm.width  <= FrontEndMenuManager.m_nPrefsWidth &&
+                                  vm.height >= bestHeight && vm.height <= FrontEndMenuManager.m_nPrefsHeight;
+                bool fitsRotated = vm.height >= bestWidth  && vm.height <= FrontEndMenuManager.m_nPrefsWidth &&
+                                   vm.width  >= bestHeight && vm.width  <= FrontEndMenuManager.m_nPrefsHeight;
+                if((fitsDirect || fitsRotated) &&
                    vm.depth >= bestDepth && vm.depth <= FrontEndMenuManager.m_nPrefsDepth){
-                    bestWidth = vm.width;
-                    bestHeight = vm.height;
+                    if(fitsDirect){
+                        bestWidth  = vm.width;
+                        bestHeight = vm.height;
+                    } else {
+                        bestWidth  = vm.height;
+                        bestHeight = vm.width;
+                    }
                     bestDepth = vm.depth;
                     bestFsMode = GcurSelVM;
                 }
@@ -596,8 +628,18 @@ psSelectDevice()
         }
 
         if(bestFsMode < 0){
-            printf("WARNING: Cannot find desired video mode, selecting device cancelled\n");
-            return FALSE;
+            if (fallbackFsMode >= 0) {
+                RwVideoMode fvm;
+                RwEngineGetVideoModeInfo(&fvm, fallbackFsMode);
+                printf("WARNING: No video mode matches the requested %dx%dx%d, using %dx%dx%d instead\n",
+                    (int)FrontEndMenuManager.m_nPrefsWidth, (int)FrontEndMenuManager.m_nPrefsHeight,
+                    (int)FrontEndMenuManager.m_nPrefsDepth,
+                    (int)fvm.width, (int)fvm.height, (int)fvm.depth);
+                bestFsMode = fallbackFsMode;
+            } else {
+                printf("WARNING: Cannot find desired video mode, selecting device cancelled\n");
+                return FALSE;
+            }
         }
         GcurSelVM = bestFsMode;
 
@@ -1381,6 +1423,23 @@ main(int argc, char *argv[])
     InitMemoryMgr();
 #endif
 
+#if defined ANDROID
+    // The manifest already locks GameActivity to sensorLandscape, but SDL
+    // sets its own requested orientation at window-creation time (see
+    // SDLActivity.setOrientationBis(), called via JNI) based on this hint.
+    // With no hint at all it falls back to SCREEN_ORIENTATION_FULL_USER (or
+    // guesses from window w/h), which can override the manifest's lock back
+    // to portrait -- this was setting it, not the manifest failing.
+    //
+    // This matters for more than the window: SDL's display-mode list is
+    // queried in the orientation the activity is currently in. In portrait,
+    // SDL reports the native mode as 1080x2460 (width/height swapped
+    // relative to landscape), so psSelectDevice()'s "the mode must fit
+    // inside the requested WxH" check rejects every mode and the whole
+    // RenderWare init fails with rsSELECTDEVICE == rsEVENTERROR.
+    SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
+#endif
+
     struct sigaction act;
     act.sa_sigaction = terminateHandler;
     act.sa_flags = SA_SIGINFO;
@@ -1398,8 +1457,25 @@ main(int argc, char *argv[])
         if(strcmp(argv[i], "--dir") == 0 && i + 1 < argc) {
             const char *gamePath = argv[i+1];
             setenv("STORAGE_ROOT", gamePath, 1);
+#if defined ANDROID
+            // StorageRootBuffer is only ever assigned inside setGamePath()
+            // (AndroidMain.cpp), a JNI entry point nothing on this launcher
+            // actually calls -- so on Android it stayed NULL forever,
+            // breaking every one of its other readers (save files via
+            // _psCreateFolder() below, and the crash/debug logger in
+            // skel/android/logger/log.cpp), independently of the
+            // STORAGE_ROOT env var fallback CdStream_posix.cpp already had.
+            StorageRootBuffer = getenv("STORAGE_ROOT");
+#endif
         }
     }
+
+#if BR_ASSETS
+    // Black Russia .bpc cache (VC/reVC fork): open ZIP containers and run a
+    // smoke parse of arrow.mod so the first launch logs whether the new asset
+    // pipeline is readable at all.
+    br::InitFromStorage();
+#endif
 
     /*
      * Initialize the platform independent data.
@@ -1564,6 +1640,11 @@ main(int argc, char *argv[])
 #endif
             if ( ForegroundApp )
             {
+                static int lastLoggedState = -1;
+                if ((int)gGameState != lastLoggedState) {
+                    lastLoggedState = (int)gGameState;
+                    BRLOGI("BRTRACE", "gGameState = %d", (int)gGameState);
+                }
                 switch ( gGameState )
                 {
                     case GS_START_UP:

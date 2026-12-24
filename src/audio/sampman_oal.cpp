@@ -940,8 +940,12 @@ cSampleManager::Initialise(void)
 				aStream[0]->Close();
 				
 				nStreamLength[i] = tatalms;
-			} else
-				USERERROR("Can't open '%s'\n", StreamedNameTable[i]);
+			} else {
+				// Black Russia ships audio as .bpc/mp3 banks, so the VC .adf
+				// streams are simply absent. Don't kill the game over it.
+				debug("Can't open '%s' — skipping (BR cache has no .adf)\n", StreamedNameTable[i]);
+				nStreamLength[i] = 0;
+			}
 		}
 #ifdef AUDIO_CACHE
 		cacheFile = fcaseopen("audio\\sound.cache", "wb");

@@ -51,6 +51,10 @@
 #include "platform.h"
 #include "crossplatform.h"
 
+#if BR_ASSETS
+#include "br_catalog.h"
+#endif
+
 #define MAX_SUBSYSTEMS		(16)
 
 static RwBool		  ForegroundApp = TRUE;
@@ -2031,6 +2035,12 @@ WinMain(HINSTANCE instance,
 
 #ifdef USE_CUSTOM_ALLOCATOR
 	InitMemoryMgr();
+#endif
+
+#if BR_ASSETS
+	// Black Russia .bpc cache: open the ZIP containers before the engine
+	// starts so the texture reader and the model loader can find the assets.
+	br::InitFromStorage();
 #endif
 
 	/* 

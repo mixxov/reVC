@@ -96,6 +96,12 @@
 #include "TexturePools.h"
 #endif
 
+#if BR_ASSETS && defined(RW_GL3)
+#include "br_catalog.h"
+#include "br_texture.h"
+#include "br_bridge.h"
+#endif
+
 eLevelName CGame::currLevel;
 int32 CGame::currArea;
 bool CGame::bDemoMode = true;
@@ -283,6 +289,9 @@ CGame::InitialiseRenderWare(void)
 
 void CGame::ShutdownRenderWare(void)
 {
+#if BR_ASSETS && defined(RW_GL3)
+	br::RestoreTextureReader();
+#endif
 #ifdef SCREEN_DROPLETS
 	ScreenDroplets::Shutdown();
 #endif
@@ -321,6 +330,13 @@ void CGame::ShutdownRenderWare(void)
 
 bool CGame::InitialiseOnceAfterRW(void)
 {
+#if BR_ASSETS && defined(RW_GL3)
+	br::InstallTextureReader();
+#ifdef DEBUG
+	br::DebugLoadModelAfterRw();
+	br::DebugLoadFirstTexture();
+#endif
+#endif
 	TheText.Load();
 	CTimer::Initialise();
 	CTempColModels::Initialise();
@@ -458,6 +474,11 @@ bool CGame::Initialise(const char* datFile)
 
 	CFileLoader::LoadLevel("DATA\\DEFAULT.DAT");
 	CFileLoader::LoadLevel(datFile);
+#if BR_ASSETS
+	BRLOGI("BRTRACE", "CGame::Initialise: levels loaded, calling LoadBrWorld");
+	CFileLoader::LoadBrWorld();
+	BRLOGI("BRTRACE", "CGame::Initialise: LoadBrWorld returned");
+#endif
 
 	LoadingScreen("Loading the Game", "Add Particles", nil);
 	CWorld::AddParticles();
@@ -564,6 +585,19 @@ bool CGame::Initialise(const char* datFile)
 	{
 		CTheScripts::StartTestScript();
 		CTheScripts::Process();
+#if BR_ASSETS
+		// The BR world replaces the GTA3 city, so the default spawn point is
+		// in the wrong place. Teleport the player onto the BR terrain once
+		// the ground height under the BR spawn is known.
+		if (FindPlayerPed()) {
+			bool found = false;
+			float z = CWorld::FindGroundZFor3DCoord(493.5f, 703.1f, 30.0f, &found);
+			if (found && CModelInfo::GetModelInfo("Arz_terN_185", nil)) {
+				FindPlayerPed()->Teleport(CVector(493.5f, 703.1f, z + 1.1f));
+				TheCamera.Fade(0.5f, FADE_IN);
+			}
+		}
+#endif
 		TheCamera.Process();
 	}
 
@@ -620,6 +654,9 @@ bool CGame::ShutDown(void)
 	}
 	
 	CRenderer::Shutdown();
+#if BR_ASSETS
+	CFileLoader::ClearBrWorld();
+#endif
 	CWorld::ShutDown();
 	DMAudio.DestroyAllGameCreatedEntities();
 	CModelInfo::ShutDown();
@@ -867,6 +904,12 @@ void CGame::Process(void)
 #endif
 	uint32 startTime = CTimer::GetCurrentTimeInCycles() / CTimer::GetCyclesPerMillisecond();
 	CStreaming::Update();
+#if BR_ASSETS
+	// Stream the BR world around the player: load nearby meshes, unload
+	// the ones that fell out of range.
+	if(FindPlayerPed() && !CTimer::GetIsPaused())
+		CFileLoader::StreamBrWorld(FindPlayerCoors(), currArea);
+#endif
 	uint32 processTime = CTimer::GetCurrentTimeInCycles() / CTimer::GetCyclesPerMillisecond() - startTime;
 	CWindModifiers::Number = 0;
 	if (!CTimer::GetIsPaused())

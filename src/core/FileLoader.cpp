@@ -1,5 +1,13 @@
 #include "common.h"
 #include <ctype.h>
+#if BR_ASSETS
+#include "br_bridge.h"
+#include "br_catalog.h"
+#include <algorithm>
+#include <unordered_map>
+#include <set>
+#include "Pools.h"
+#endif
 #include "main.h"
 
 #include "General.h"
@@ -110,7 +118,12 @@ CFileLoader::LoadLevel(const char *filename)
 			}
 			PUSH_MEMID(MEMID_WORLD);
 			LoadingScreenLoadingFile(line + 4);
-			LoadScene(line + 4);
+#if BR_ASSETS
+			// With a BR asset cache present the BR world replaces the original
+			// GTA3 IPL: the two describe the same city and would overlap.
+			if(!br::GetCatalog().Find("Arz_terN_185.mod"))
+#endif
+				LoadScene(line + 4);
 			POP_MEMID();
 		}else if(strncmp(line, "SPLASH", 6) == 0){
 #ifndef DISABLE_LOADING_SCREEN
@@ -133,6 +146,269 @@ CFileLoader::LoadLevel(const char *filename)
 	CWorld::RepositionCertainDynamicObjects();
 	CColStore::RemoveAllCollision();
 }
+
+#if BR_ASSETS
+// Build a static collision mesh from the same terrain vertices the renderer uses.
+static CColModel *TerrainCollision(RpGeometry *geo)
+{
+	const int nv = geo->numVertices, nt = geo->numTriangles;
+	if(nv <= 0 || nv > 65535 || nt <= 0 || nt > 32767 || !geo->triangles || !geo->numMorphTargets) return nil;
+	RwV3d *v = RpMorphTargetGetVertices(RpGeometryGetMorphTarget(geo, 0));
+	if(!v) return nil;
+	CVector lo(256,256,256), hi(-256,-256,-256);
+	for(int i = 0; i < nv; i++){
+		if(!(Abs(v[i].x) < 255 && Abs(v[i].y) < 255 && Abs(v[i].z) < 255)) return nil;
+		lo.x = Min(lo.x,v[i].x); lo.y = Min(lo.y,v[i].y); lo.z = Min(lo.z,v[i].z);
+		hi.x = Max(hi.x,v[i].x); hi.y = Max(hi.y,v[i].y); hi.z = Max(hi.z,v[i].z);
+	}
+	CColModel *col = new CColModel;
+	if(!col) return nil;
+	col->level = 0;
+	col->boundingBox.min = lo - CVector(.05f,.05f,.05f);
+	col->boundingBox.max = hi + CVector(.05f,.05f,.05f);
+	col->boundingSphere.center = (hi + lo)*0.5f;
+	col->boundingSphere.radius = (hi - lo).Magnitude()*0.5f + .1f;
+	col->vertices = (CompressedVector*)RwMalloc(nv*sizeof(CompressedVector));
+	col->triangles = (CColTriangle*)RwMalloc(nt*sizeof(CColTriangle));
+	if(!col->vertices || !col->triangles){ delete col; return nil; }
+	for(int i = 0; i < nv; i++) col->vertices[i].Set(v[i].x,v[i].y,v[i].z);
+	for(int i = 0; i < nt; i++){
+		const auto &idx = geo->triangles[i].v;
+		if(idx[0] >= nv || idx[1] >= nv || idx[2] >= nv) continue;
+		CVector a = col->vertices[idx[0]].Get();
+		CVector normal = CrossProduct(col->vertices[idx[2]].Get()-a, col->vertices[idx[1]].Get()-a);
+		if(normal.MagnitudeSqr() < 1e-10f) continue;
+		col->triangles[col->numTriangles++].Set(idx[0], idx[normal.z < 0 ? 2 : 1], idx[normal.z < 0 ? 1 : 2], 0);
+	}
+	if(!col->numTriangles){ delete col; return nil; }
+	return col;
+}
+
+namespace {
+struct MapItem {
+	CVector pos;
+	CQuaternion rot;
+	char name[MAX_MODEL_NAME];
+	int area, id, lod;
+	CBuilding *entity;
+};
+struct MapModel { int slot, users; };
+std::unordered_map<int, std::vector<MapItem>> cells;
+std::unordered_map<std::string, MapModel> models;
+std::vector<int> available;
+std::vector<MapItem*> active, pending;
+std::set<std::string> failed;
+CVector lastCentre;
+int lastArea = -1;
+
+int Cell(float x) { return int(floorf(x/100.0f)); }
+int CellKey(int x, int y) { return (x+64)*128+y+64; }
+
+int LoadMapModel(const char *name)
+{
+	if(available.empty()) return -1;
+	int slot = available.back();
+	{
+		char member[32];
+		snprintf(member,sizeof(member),"%s.mod",name);
+		RpClump *clump = br::LoadModAsClump(member);
+		if(!clump) return -1;
+		RpAtomic *atomic = GetFirstAtomic(clump);
+		RpGeometry *geo = atomic ? RpAtomicGetGeometry(atomic) : nil;
+		// Foliage (trees/bushes) loads without collision: let the player walk
+		// through leaves instead of hitting an invisible wall around a trunk.
+		const bool foliage = strstr(name,"Drevo") || strstr(name,"tree") ||
+			strstr(name,"Tree") || strstr(name,"birch") || strstr(name,"Birch") ||
+			strstr(name,"palm") || strstr(name,"Palm") || strstr(name,"Bush") ||
+			strstr(name,"bush") || strstr(name,"spruce") || strstr(name,"Spruce");
+		CColModel *col = (geo && !foliage) ? TerrainCollision(geo) : nil;
+		if(!foliage && !col){ RpClumpDestroy(clump); return -1; }
+		if(!col){
+			// Keep an empty colmodel so collision call-sites deref safely.
+			col = new CColModel;
+			if(!col){ RpClumpDestroy(clump); return -1; }
+			col->level = 0;
+			// CEntity::GetBoundRadius()/GetBoundCentre() read the colmodel's bounding
+			// sphere for frustum culling. A zeroed sphere at the origin makes the
+			// renderer cull the model the moment its origin leaves the screen (objects
+			// vanish at an angle). Derive a real bounding sphere from the vertices.
+			RwV3d *verts = (geo && geo->numMorphTargets) ?
+				RpMorphTargetGetVertices(RpGeometryGetMorphTarget(geo, 0)) : nil;
+			if(verts && geo->numVertices > 0){
+				CVector mn( 1e9f, 1e9f, 1e9f), mx(-1e9f,-1e9f,-1e9f);
+				for(int i=0;i<geo->numVertices;i++){
+					RwV3d &v = verts[i];
+					mn.x=Min(mn.x,v.x); mn.y=Min(mn.y,v.y); mn.z=Min(mn.z,v.z);
+					mx.x=Max(mx.x,v.x); mx.y=Max(mx.y,v.y); mx.z=Max(mx.z,v.z);
+				}
+				col->boundingBox.min = mn;
+				col->boundingBox.max = mx;
+				col->boundingSphere.center = (mn + mx) * 0.5f;
+				col->boundingSphere.radius = (mx - mn).Magnitude() * 0.5f;
+			}else{
+				col->boundingBox.min = CVector(0,0,0);
+				col->boundingBox.max = CVector(0,0,0);
+				col->boundingSphere.center = CVector(0,0,0);
+				col->boundingSphere.radius = 0.0f;
+			}
+		}
+		CSimpleModelInfo *mi = static_cast<CSimpleModelInfo*>(CModelInfo::GetModelInfo(slot));
+		if(!mi) mi = CModelInfo::AddSimpleModel(slot);
+		if(!mi){ delete col; RpClumpDestroy(clump); return -1; }
+		mi->Init();
+		mi->SetModelName(name);
+		mi->SetTexDictionary("generic");
+		mi->SetColModel(col,true);
+		mi->SetNumAtomics(1);
+		mi->m_lodDistances[0] = 450.0f;
+		mi->m_alpha = 255;
+		mi->m_noFade = true;
+		if(geo->numTexCoordSets && geo->texCoords[0])
+			for(int i=0;i<geo->numVertices;i++) geo->texCoords[0][i].v = 1.0f-geo->texCoords[0][i].v;
+		CVisibilityPlugins::SetAtomicRenderCallback(atomic,nil);
+		mi->SetAtomic(0,atomic);
+		RpClumpRemoveAtomic(clump,atomic);
+		RpAtomicSetFrame(atomic,RwFrameCreate());
+		CVisibilityPlugins::SetAtomicModelInfo(atomic,mi);
+		RpClumpDestroy(clump);
+		CStreamingInfo &info = CStreaming::ms_aInfoForModel[slot];
+		info.m_flags = STREAMFLAGS_DONT_REMOVE;
+		info.m_loadState = STREAMSTATE_LOADED;
+		available.pop_back();
+		return slot;
+	}
+}
+
+void ReleaseMapItem(MapItem &item)
+{
+	CWorld::Remove(item.entity);
+	delete item.entity;
+	item.entity = nil;
+	MapModel &model = models.at(item.name);
+	if(--model.users) return;
+	CBaseModelInfo *mi = CModelInfo::GetModelInfo(model.slot);
+	if(mi->GetNumRefs()) return;
+	mi->Shutdown();
+	mi->SetModelName("");
+	auto &info = CStreaming::ms_aInfoForModel[model.slot];
+	info.m_flags = 0;
+	info.m_loadState = STREAMSTATE_NOTLOADED;
+	available.push_back(model.slot);
+	models.erase(item.name);
+}
+}
+
+void CFileLoader::ClearBrWorld()
+{
+	for(auto item : active) ReleaseMapItem(*item);
+	active.clear(); pending.clear(); cells.clear(); models.clear();
+	available.clear(); failed.clear(); lastArea = -1;
+}
+
+void CFileLoader::LoadBrWorld()
+{
+	if(!br::GetCatalog().Find("Arz_terN_185.mod")) return;
+	std::set<std::string> files;
+	for(const char *manifest : {"data/config.dat", "data/GTA_VC.DAT"}){
+		int fd = CFileMgr::OpenFile(manifest,"r");
+		if(fd <= 0) continue;
+		while(char *line = LoadLine(fd)){
+			char path[256];
+			if(sscanf(line,"IPL %255s",path)!=1) continue;
+			for(char *p=path; *p; ++p) *p = *p=='\\' ? '/' : tolower((unsigned char)*p);
+			files.insert(path);
+		}
+		CFileMgr::CloseFile(fd);
+	}
+	int count=0, opened=0;
+	for(const auto &file : files){
+		int fd = CFileMgr::OpenFile(file.c_str(),"r");
+		if(fd<=0){ BRLOGW("BRWORLD","missing %s",file.c_str()); continue; }
+		++opened;
+		bool inst=false;
+		while(char *line=LoadLine(fd)){
+			if(!strncmp(line,"inst",4)) inst=true;
+			if(!strncmp(line,"end",3)) inst=false;
+			if(!inst) continue;
+			MapItem m = {};
+			auto &p=m.pos; auto &q=m.rot;
+			if(sscanf(line,"%d %20s %d %f %f %f %f %f %f %f %d",&m.id,m.name,&m.area,&p.x,&p.y,&p.z,
+			          &q.x,&q.y,&q.z,&q.w,&m.lod)!=11 || !(Abs(p.x)<4000 && Abs(p.y)<4000 && Abs(p.z)<10000) ||
+			   !(q.GetLengthSquared()>0.5f && q.GetLengthSquared()<1.5f)) continue;
+			q.Normalise(); q.w = -q.w;
+			cells[CellKey(Cell(p.x),Cell(p.y))].push_back(m);
+			++count;
+		}
+		CFileMgr::CloseFile(fd);
+	}
+	for(int slot=1001;slot<MODELINFOSIZE;slot++){
+		auto &info=CStreaming::ms_aInfoForModel[slot];
+		if(!CModelInfo::GetModelInfo(slot) && !info.GetCdSize() && info.m_loadState==STREAMSTATE_NOTLOADED)
+			available.push_back(slot);
+	}
+	BRLOGI("BRWORLD","IPL=%d/%d placements=%d cells=%d slots=%d",opened,int(files.size()),count,int(cells.size()),int(available.size()));
+	StreamBrWorld(CVector(493.5f,703.1f,12),0,true);
+	bool found = false;
+	float ground = CWorld::FindGroundZFor3DCoord(493.5f,703.1f,30.0f,&found);
+	BRLOGI("BRWORLD","spawn ground=%f found=%d",ground,found);
+}
+
+void CFileLoader::StreamBrWorld(const CVector &pos, int area, bool initial)
+{
+	if(cells.empty() || !(Abs(pos.x)<4000 && Abs(pos.y)<4000)) return;
+	auto distance = [&pos](const MapItem *m){ return (m->pos-pos).MagnitudeSqr(); };
+	if(initial || area!=lastArea || (pos-lastCentre).MagnitudeSqr()>144){
+		lastCentre=pos; lastArea=area;
+		pending.clear();
+		for(size_t i=0;i<active.size();){
+			MapItem *m=active[i];
+			if(m->area==area && distance(m)<280*280){ ++i; continue; }
+			ReleaseMapItem(*m);
+			active[i]=active.back(); active.pop_back();
+		}
+		for(int x=Cell(pos.x-220);x<=Cell(pos.x+220);x++)
+			for(int y=Cell(pos.y-220);y<=Cell(pos.y+220);y++){
+				auto cell=cells.find(CellKey(x,y));
+				if(cell==cells.end()) continue;
+				for(auto &m : cell->second)
+					if(!m.entity && m.area==area && distance(&m)<220*220 && strncasecmp(m.name,"LOD",3) && !failed.count(m.name))
+						pending.push_back(&m);
+			}
+		std::sort(pending.begin(),pending.end(),[&](MapItem *a,MapItem *b){ return distance(a)>distance(b); });
+	}
+	int budget=initial ? 64 : 1;
+	for(int n=0; !pending.empty() && budget && n<128; ++n){
+		MapItem &m=*pending.back();
+		if(initial && distance(&m)>110*110) break;
+		pending.pop_back();
+		if(failed.count(m.name)) continue;
+		if(!models.count(m.name)){
+			if(available.empty() || models.size()>=512) continue;
+			--budget;
+			int slot=LoadMapModel(m.name);
+			if(slot<0){ failed.insert(m.name); continue; }
+			models[m.name]=MapModel{slot,0};
+		}
+		MapModel &model=models.at(m.name);
+		CBuilding *b=new CBuilding;
+		if(!b) break;
+		b->SetModelIndexNoCreate(model.slot);
+		RwMatrix matrix;
+		RwMatrixSetIdentity(&matrix);
+		m.rot.Get(&matrix);
+		b->GetMatrix()=CMatrix(&matrix);
+		b->SetPosition(m.pos);
+		b->m_area=area;
+		b->m_level=CTheZones::GetLevelFromPosition(&b->GetPosition());
+		CRect rect=b->GetBoundRect();
+		if(rect.left<WORLD_MIN_X || rect.right>=WORLD_MAX_X || rect.top<WORLD_MIN_Y || rect.bottom>=WORLD_MAX_Y){ delete b; continue; }
+		CWorld::Add(b);
+		m.entity=b; ++model.users; active.push_back(&m);
+	}
+	if(initial || (pending.empty() && !budget))
+		BRLOGI("BRWORLD","active=%d meshes=%d pending=%d failed=%d",int(active.size()),int(models.size()),int(pending.size()),int(failed.size()));
+}
+#endif
 
 char*
 CFileLoader::LoadLine(int fd)
@@ -564,11 +840,27 @@ CFileLoader::LoadAtomicFile2Return(const char *filename)
 	clump = nil;
 	debug("Loading model file %s\n", filename);
 	stream = RwStreamOpen(rwSTREAMFILENAME, rwSTREAMREAD, filename);
-	if(RwStreamFindChunk(stream, rwID_CLUMP, nil, nil))
-		clump = RpClumpStreamRead(stream);
+	if(stream){
+		if(RwStreamFindChunk(stream, rwID_CLUMP, nil, nil))
+			clump = RpClumpStreamRead(stream);
+		RwStreamClose(stream, nil);
+	}
+#if BR_ASSETS
+	else {
+		// BR assets live in the .bpc cache as .mod members, but the original
+		// game data still refers to them by their .dff name.
+		const char *base = strrchr(filename, '/');
+		base = base ? base + 1 : filename;
+		const char *ext = strrchr(base, '.');
+		if(ext && !strcasecmp(ext, ".dff") && ext - base < 32){
+			char member[36];
+			snprintf(member, sizeof(member), "%.*s.mod", int(ext - base), base);
+			clump = br::LoadModAsClump(member);
+		}
+	}
+#endif
 	if(clump)
 		InitClump(clump);
-	RwStreamClose(stream, nil);
 	return clump;
 }
 
@@ -636,11 +928,13 @@ CFileLoader::LoadObjectTypes(const char *filename)
 		}else switch(section){
 		case OBJS:
 			id = LoadObject(line);
+			if(id < 0) break;
 			if(id > maxID) maxID = id;
 			if(id < minID) minID = id;
 			break;
 		case TOBJ:
 			id = LoadTimeObject(line);
+			if(id < 0) break;
 			if(id > maxID) maxID = id;
 			if(id < minID) minID = id;
 			break;
@@ -702,18 +996,37 @@ SetModelInfoFlags(CSimpleModelInfo *mi, uint32 flags)
 	mi->m_isArtistGlass =	!!(flags & 0x400);
 }
 
+// Compact IDE rows omit the atomic count. Normalize only those rows so
+// the original multi-distance parser still handles legacy models.
+static const char *NormalizeIdeRow(const char *line, bool timed, char (&buf)[160])
+{
+	int id, on = 0, off = 0;
+	char model[24], txd[24], extra;
+	float distance;
+	unsigned flags;
+	int n = sscanf(line, "%d %23s %23s %f %u %d %d %c", &id, model, txd, &distance, &flags, &on, &off, &extra);
+	if(n < 5 || id < 0 || id >= MODELINFOSIZE || strlen(model) >= MAX_MODEL_NAME || strlen(txd) >= 20)
+		return nil;
+	if(n != (timed ? 7 : 5))
+		return line;
+	snprintf(buf, sizeof(buf), "%d %s %s 1 %.9g %u %d %d", id, model, txd, distance, flags, on, off);
+	return buf;
+}
+
 int
 CFileLoader::LoadObject(const char *line)
 {
 	int id, numObjs;
 	char model[24], txd[24];
-	float dist[3];
-	uint32 flags;
+	float dist[3] = {};
+	uint32 flags = 0;
 	int damaged;
 	CSimpleModelInfo *mi;
 
-	if(sscanf(line, "%d %s %s %d", &id, model, txd, &numObjs) != 4)
-		return 0;	// game returns return value
+	char buf[160];
+	line = NormalizeIdeRow(line, false, buf);
+	if(!line || sscanf(line, "%d %23s %23s %d", &id, model, txd, &numObjs) != 4 || numObjs < 1 || numObjs > 3)
+		return -1;
 
 	switch(numObjs){
 	case 1:
@@ -738,6 +1051,7 @@ CFileLoader::LoadObject(const char *line)
 	}
 
 	mi = CModelInfo::AddSimpleModel(id);
+	if(!mi) return -1;
 	mi->SetModelName(model);
 	mi->SetNumAtomics(numObjs);
 	mi->SetLodDistances(dist);
@@ -754,14 +1068,16 @@ CFileLoader::LoadTimeObject(const char *line)
 {
 	int id, numObjs;
 	char model[24], txd[24];
-	float dist[3];
-	uint32 flags;
-	int timeOn, timeOff;
+	float dist[3] = {};
+	uint32 flags = 0;
+	int timeOn = 0, timeOff = 0;
 	int damaged;
 	CTimeModelInfo *mi, *other;
 
-	if(sscanf(line, "%d %s %s %d", &id, model, txd, &numObjs) != 4)
-		return 0;	// game returns return value
+	char buf[160];
+	line = NormalizeIdeRow(line, true, buf);
+	if(!line || sscanf(line, "%d %23s %23s %d", &id, model, txd, &numObjs) != 4 || numObjs < 1 || numObjs > 3)
+		return -1;
 
 	switch(numObjs){
 	case 1:
@@ -786,6 +1102,7 @@ CFileLoader::LoadTimeObject(const char *line)
 	}
 
 	mi = CModelInfo::AddTimeModel(id);
+	if(!mi) return -1;
 	mi->SetModelName(model);
 	mi->SetNumAtomics(numObjs);
 	mi->SetLodDistances(dist);
@@ -809,9 +1126,12 @@ CFileLoader::LoadWeaponObject(const char *line)
 	float dist;
 	CWeaponModelInfo *mi;
 
-	sscanf(line, "%d %s %s %s %d %f", &id, model, txd, animFile, &numObjs, &dist);
+	if(sscanf(line, "%d %23s %23s %15s %d %f", &id, model, txd, animFile, &numObjs, &dist) != 6)
+		return -1;
 
 	mi = CModelInfo::AddWeaponModel(id);
+	if(!mi)
+		return -1;
 	mi->SetModelName(model);
 	mi->SetNumAtomics(1);
 	mi->m_lodDistances[0] = dist;
@@ -844,23 +1164,31 @@ CFileLoader::LoadVehicleObject(const char *line)
 	char model[24], txd[24];
 	char type[8], handlingId[16], gamename[32], animFile[16], vehclass[12];
 	uint32 frequency, comprules;
-	int32 level, misc;
-	float wheelScale;
+	int32 level, misc = -1;
+	float wheelScale = 1.0f;
 	CVehicleModelInfo *mi;
 	char *p;
 
-	sscanf(line, "%d %s %s %s %s %s %s %s %d %d %x %d %f",
+	int fields = sscanf(line, "%d %23s %23s %7s %15s %31s %15s %11s %u %d %x %d %f",
 		&id, model, txd,
 		type, handlingId, gamename, animFile, vehclass,
 		&frequency, &level, &comprules, &misc, &wheelScale);
 
+	if(fields < 11 || id < 0 || id >= MODELINFOSIZE || strlen(model) >= MAX_MODEL_NAME)
+		return;
+	// Ignore unsupported IDE types before reserving a vehicle slot.
+	if(strcmp(type, "car") && strcmp(type, "bike") && strcmp(type, "boat") &&
+	   strcmp(type, "train") && strcmp(type, "heli") && strcmp(type, "plane"))
+		return;
 	mi = CModelInfo::AddVehicleModel(id);
+	if(!mi)
+		return;
 	mi->SetModelName(model);
 	mi->SetTexDictionary(txd);
 	mi->SetAnimFile(animFile);
 	for(p = gamename; *p; p++)
 		if(*p == '_') *p = ' ';
-	strcpy(mi->m_gameName, gamename);
+	snprintf(mi->m_gameName, sizeof(mi->m_gameName), "%s", gamename);
 	mi->m_level = level;
 	mi->m_compRules = comprules;
 
@@ -909,7 +1237,7 @@ CFileLoader::LoadVehicleObject(const char *line)
 		mi->m_vehicleClass = CCarCtrl::LEISUREBOAT;
 	else if(strcmp(vehclass, "workerboat") == 0)
 		mi->m_vehicleClass = CCarCtrl::WORKERBOAT;
-	else if(strcmp(vehclass, "ignore") == 0) {
+	else {
 		mi->m_vehicleClass = -1;
 		return;
 	}
@@ -928,22 +1256,33 @@ CFileLoader::LoadPedObject(const char *line)
 	int animGroupId;
 	int radio1, radio2;
 
-	sscanf(line, "%d %s %s %s %s %s %x %s %d %d",
-	          &id, model, txd,
-	          pedType, pedStats, animGroup, &carsCanDrive,
-		  animFile, &radio1, &radio2);
+	// Extended IDE rows have an extra numeric flag before the animation file.
+	unsigned int mask;
+	int fields = sscanf(line, "%d %23s %23s %23s %23s %23s %x %*d %15s %d %d",
+	                    &id, model, txd, pedType, pedStats, animGroup, &mask, animFile, &radio1, &radio2);
+	if(fields != 10)
+		fields = sscanf(line, "%d %23s %23s %23s %23s %23s %x %15s %d %d",
+		                &id, model, txd, pedType, pedStats, animGroup, &mask, animFile, &radio1, &radio2);
+	if(fields != 10 || id < 0 || id >= MODELINFOSIZE || strlen(model) >= MAX_MODEL_NAME)
+		return;
+	carsCanDrive = mask;
 
 	mi = CModelInfo::AddPedModel(id);
+	if(!mi)
+		return;
 	mi->SetModelName(model);
 	mi->SetTexDictionary(txd);
 	mi->SetAnimFile(animFile);
 	mi->SetColModel(&CTempColModels::ms_colModelPed1);
 	mi->m_pedType = CPedType::FindPedType(pedType);
 	mi->m_pedStatType = CPedStats::GetPedStatType(pedStats);
+	if(mi->m_pedStatType == NUM_PEDSTATS)
+		mi->m_pedStatType = id == MI_PLAYER ? PEDSTAT_PLAYER : PEDSTAT_SENSIBLE_GUY;
 	for(animGroupId = 0; animGroupId < NUM_ANIM_ASSOC_GROUPS; animGroupId++)
 		if(strcmp(animGroup, CAnimManager::GetAnimGroupName((AssocGroupId)animGroupId)) == 0)
 			break;
-	assert(animGroupId < NUM_ANIM_ASSOC_GROUPS);
+	if(animGroupId == NUM_ANIM_ASSOC_GROUPS)
+		animGroupId = ASSOCGRP_STD;
 	mi->m_animGroup = animGroupId;
 	mi->m_carsCanDrive = carsCanDrive;
 	mi->radio1 = radio1;
@@ -1184,24 +1523,35 @@ CFileLoader::LoadObjectInstance(const char *line)
 	CEntity *entity;
 	float area;
 
-	if(sscanf(line, "%d %s %f %f %f %f %f %f %f %f %f %f %f",
+	if(sscanf(line, "%d %23s %f %f %f %f %f %f %f %f %f %f %f",
 	          &id, name, &area,
 	          &trans.x, &trans.y, &trans.z,
 	          &scale.x, &scale.y, &scale.z,
 	          &axis.x, &axis.y, &axis.z, &angle) != 13){
-		if(sscanf(line, "%d %s %f %f %f %f %f %f %f %f %f %f",
+		if(sscanf(line, "%d %23s %f %f %f %f %f %f %f %f %f %f",
 		          &id, name,
 		          &trans.x, &trans.y, &trans.z,
 		          &scale.x, &scale.y, &scale.z,
-		          &axis.x, &axis.y, &axis.z, &angle) != 12)
-			return;
-		area = 0;
+		          &axis.x, &axis.y, &axis.z, &angle) == 12){
+			area = 0;
+		}else{
+			// Compact IPL: area, position, quaternion and a trailing LOD index.
+			int lod;
+			if(sscanf(line, "%d %23s %f %f %f %f %f %f %f %f %d", &id, name, &area,
+			          &trans.x, &trans.y, &trans.z, &axis.x, &axis.y, &axis.z, &angle, &lod) != 11)
+				return;
+			scale.x = scale.y = scale.z = 1.0f;
+		}
 	}
 
-	mi = (CSimpleModelInfo*)CModelInfo::GetModelInfo(id);
-	if(mi == nil)
+	if(id < 0 || id >= MODELINFOSIZE)
 		return;
-	assert(mi->IsSimple());
+	mi = (CSimpleModelInfo*)CModelInfo::GetModelInfo(id);
+	if(mi == nil || !mi->IsSimple())
+		return;
+	// World insertion needs bounds even for models without collision geometry.
+	if(!mi->GetColModel())
+		mi->SetColModel(&CTempColModels::ms_colModelBBox);
 
 	if(!CStreaming::IsObjectInCdImage(id))
 		debug("Not in cdimage %s\n", mi->GetModelName());
@@ -1210,6 +1560,21 @@ CFileLoader::LoadObjectInstance(const char *line)
 	xform = RwMatrixCreate();
 	RwMatrixRotate(xform, &axis, angle, rwCOMBINEREPLACE);
 	RwMatrixTranslate(xform, &trans, rwCOMBINEPOSTCONCAT);
+
+	// BR placements can extend beyond the fixed world sector grid.
+	CMatrix placement(xform);
+	const auto &box = mi->GetColModel()->boundingBox;
+	for(int corner = 0; corner < 8; ++corner){
+		CVector point = placement * CVector(corner & 1 ? box.max.x : box.min.x,
+		                                    corner & 2 ? box.max.y : box.min.y,
+		                                    corner & 4 ? box.max.z : box.min.z);
+		if(!(point.x >= WORLD_MIN_X && point.x < WORLD_MAX_X &&
+		     point.y >= WORLD_MIN_Y && point.y < WORLD_MAX_Y) ||
+		   CWorld::GetSectorIndexX(point.x) >= NUMSECTORS_X || CWorld::GetSectorIndexY(point.y) >= NUMSECTORS_Y){
+			RwMatrixDestroy(xform);
+			return;
+		}
+	}
 
 	if(mi->GetObjectID() == -1){
 		if(ThePaths.IsPathObject(id)){
@@ -1232,17 +1597,26 @@ CFileLoader::LoadObjectInstance(const char *line)
 		CWorld::Add(entity);
 
 		CColModel *col = entity->GetColModel();
-		if(col->numSpheres || col->numBoxes || col->numTriangles){
-			if(col->level != 0)
-				CColStore::GetBoundingBox(col->level).ContainRect(entity->GetBoundRect());
-		}else
+		// A model with no collision data at all (m_colModel never set --
+		// e.g. its COLFILE never loaded) is a legitimate case the engine
+		// already anticipates elsewhere; this just didn't check for it.
+		if(col == nil)
 			entity->bUsesCollision = false;
+		else{
+			if(col->numSpheres || col->numBoxes || col->numTriangles){
+				if(col->level != 0)
+					CColStore::GetBoundingBox(col->level).ContainRect(entity->GetBoundRect());
+			}else
+				entity->bUsesCollision = false;
 
-		if(entity->GetPosition().z + col->boundingBox.min.z < 6.0f)
-			entity->bUnderwater = true;
+			if(entity->GetPosition().z + col->boundingBox.min.z < 6.0f)
+				entity->bUnderwater = true;
+		}
 	}else{
 		entity = new CDummyObject;
 		entity->SetModelIndexNoCreate(id);
+		if(mi->GetColModel() == &CTempColModels::ms_colModelBBox)
+			entity->bUsesCollision = false;
 		entity->GetMatrix() = CMatrix(xform);
 		CWorld::Add(entity);
 		if(IsGlass(entity->GetModelIndex()) && !mi->m_isArtistGlass)

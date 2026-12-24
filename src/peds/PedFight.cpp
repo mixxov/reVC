@@ -2318,17 +2318,21 @@ CPed::LoadFightData(void)
 
 	CAnimBlendAssociation *animAssoc;
 
-	size_t bp, buflen;
+	ssize_t bp, buflen;
 	int lp, linelen;
 
 	buflen = CFileMgr::LoadFile("DATA\\fistfite.dat", work_buff, sizeof(work_buff), "r");
+	if (buflen <= 0 || buflen >= (ssize_t)sizeof(work_buff))
+		return; // Optional VC overrides; retain the built-in table for BR.
 
-	for (bp = 0; bp < buflen; ) {
+	for (bp = 0; bp < buflen && moveId < NUM_FIGHTMOVES; ) {
 		// read file line by line
-		for (linelen = 0; work_buff[bp] != '\n' && bp < buflen; bp++) {
-			line[linelen++] = work_buff[bp];
-		}
-		bp++;
+		const ssize_t start = bp;
+		while (bp < buflen && work_buff[bp] != '\n') ++bp;
+		linelen = bp - start;
+		if (bp < buflen) ++bp;
+		if (linelen >= (int)sizeof(line)) return;
+		memcpy(line, work_buff + start, linelen);
 		line[linelen] = '\0';
 
 		// skip white space
@@ -2338,9 +2342,9 @@ CPed::LoadFightData(void)
 			line[lp] == '#')
 			continue;
 
-		sscanf(
+		int fields = sscanf(
 			&line[lp],
-			"%s %f %f %f %f %f %c %s %d %d",
+			"%31s %f %f %f %f %f %c %31s %d %d",
 			moveName,
 			&startFireTime,
 			&endFireTime,
@@ -2352,7 +2356,7 @@ CPed::LoadFightData(void)
 			&damage,
 			&flags);
 
-		if (strncmp(moveName, "ENDWEAPONDATA", 13) == 0)
+		if (fields != 10 || strncmp(moveName, "ENDWEAPONDATA", 13) == 0)
 			return;
 
 		tFightMoves[moveId].startFireTime = startFireTime / 30.0f;
@@ -2386,7 +2390,8 @@ CPed::LoadFightData(void)
 		if (strcmp(animName, "default") != 0) {
 			if (strcmp(animName, "null") != 0) {
 				animAssoc = CAnimManager::GetAnimAssociation(ASSOCGRP_STD, animName);
-				tFightMoves[moveId].animId = (AnimationId)animAssoc->animId;
+				if (animAssoc)
+					tFightMoves[moveId].animId = (AnimationId)animAssoc->animId;
 			} else {
 				tFightMoves[moveId].animId = ANIM_STD_WALK;
 			}

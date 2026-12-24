@@ -17,7 +17,14 @@ CSurfaceTable::Initialise(Const char *filename)
 	float adhesiveLimit;
 
 	CFileMgr::SetDir("");
-	CFileMgr::LoadFile(filename, work_buff, sizeof(work_buff), "r");
+	ssize_t surfaceLen = CFileMgr::LoadFile(filename, work_buff, sizeof(work_buff) - 1, "r");
+	if(surfaceLen <= 0) {
+		// work_buff would still hold whatever was in it before; parsing that
+		// as the adhesive-limit table is worse than not having one.
+		debug("CSurfaceTable::Initialise: %s not found, surface table left at defaults\n", filename);
+		return;
+	}
+	work_buff[surfaceLen] = '\0';
 
 	line = (char*)work_buff;
 	for(lineno = 0; lineno < NUMADHESIVEGROUPS; lineno++){

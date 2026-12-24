@@ -162,7 +162,7 @@ CTimeCycle::Initialise(void)
 	debug("Intialising CTimeCycle...\n");
 
 	CFileMgr::SetDir("DATA");
-	CFileMgr::LoadFile("TIMECYC.DAT", work_buff, sizeof(work_buff), "rb");
+	const int length = CFileMgr::LoadFile("TIMECYC.DAT", work_buff, sizeof(work_buff), "rb");
 	CFileMgr::SetDir("");
 
 	line[0] = '\0';
@@ -170,22 +170,20 @@ CTimeCycle::Initialise(void)
 	for(w = 0; w < NUMWEATHERS; w++)
 		for(h = 0; h < NUMHOURS; h++){
 			li = 0;
-			while(work_buff[bi] == '/' || work_buff[bi] == '\n' ||
-			      work_buff[bi] == '\0' || work_buff[bi] == ' ' || work_buff[bi] == '\r'){
-				while(work_buff[bi] != '\n' && work_buff[bi] != '\0' && work_buff[bi] != '\r')
+			while(bi < length && (work_buff[bi] == '/' || work_buff[bi] == '\n' ||
+			      work_buff[bi] == '\0' || work_buff[bi] == ' ' || work_buff[bi] == '\r')){
+				while(bi < length && work_buff[bi] != '\n' && work_buff[bi] != '\0' && work_buff[bi] != '\r')
 					bi++;
 				bi++;
 			}
-			while(work_buff[bi] != '\n'
-#ifdef FIX_BUGS
-			&& work_buff[bi] != '\0'
-#endif
-			)
-				line[li++] = work_buff[bi++];
+			while(bi < length && work_buff[bi] != '\n' && work_buff[bi] != '\0'){
+				if(li < int(sizeof(line))-1) line[li++] = work_buff[bi];
+				bi++;
+			}
 			line[li] = '\0';
 			bi++;
 
-			sscanf(line, "%d %d %d  %d %d %d  %d %d %d  %d %d %d "
+			int fields = sscanf(line, "%d %d %d  %d %d %d  %d %d %d  %d %d %d "
 			             "%d %d %d  %d %d %d  %d %d %d "
 			             "%d %d %d  %d %d %d  %f %f %f %d %d %d %f %f %f "
 			             "%d %d %d  %d %d %d  %d %d %d  %f %f %f  %f %f %f %f",
@@ -206,6 +204,21 @@ CTimeCycle::Initialise(void)
 				 &fluffyBotR, &fluffyBotG, &fluffyBotB,
 				 &blurR, &blurG, &blurB,
 				 &waterR, &waterG, &waterB, &waterA);
+			if(fields != 52){
+				ambR=ambG=ambB=ambblR=ambblG=ambblB=125;
+				ambobjR=ambobjG=ambobjB=ambobjblR=ambobjblG=ambobjblB=160;
+				dirR=dirG=dirB=135;
+				skyTopR=70; skyTopG=145; skyTopB=225;
+				skyBotR=185; skyBotG=212; skyBotB=240;
+				sunCoreR=sunCoreG=sunCoreB=sunCoronaR=sunCoronaG=sunCoronaB=255;
+				sunSz=sprSz=sprBght=lightGnd=1;
+				shad=lightShad=poleShad=75;
+				farClp=450; fogSt=200;
+				cloudR=cloudG=cloudB=fluffyTopR=fluffyTopG=fluffyTopB=220;
+				fluffyBotR=fluffyBotG=fluffyBotB=175;
+				blurR=blurG=blurB=0;
+				waterR=48; waterG=115; waterB=155; waterA=170;
+			}
 
 			m_nAmbientRed[h][w] = ambR;
 			m_nAmbientGreen[h][w] = ambG;

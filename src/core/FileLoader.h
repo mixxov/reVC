@@ -6,6 +6,12 @@ class CFileLoader
 	static char ms_line[256];
 public:
 	static void LoadLevel(const char *filename);
+#if BR_ASSETS
+	// Black Russia world: streamed from the BR .bpc/.mod asset cache.
+	static void LoadBrWorld();
+	static void StreamBrWorld(const CVector &pos, int area, bool initial = false);
+	static void ClearBrWorld();
+#endif
 	static char *LoadLine(int fd);
 	static RwTexDictionary *LoadTexDictionary(const char *filename);
 	static void LoadCollisionFile(const char *filename, uint8 colSlot);

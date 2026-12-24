@@ -1,5 +1,6 @@
 #define _CRT_SECURE_NO_WARNINGS
 #include <fcntl.h>
+#include <stdlib.h>
 #ifdef _WIN32
 #include <direct.h>
 #endif
@@ -366,11 +367,14 @@ char CFileMgr::ms_dirName[FILEMGR_PATH_SIZE];
 void
 CFileMgr::Initialise(void)
 {
-#if defined(ANDROID)
+#if defined(ANDROID) || defined(_WIN32)
+	// The launcher (and the desktop --dir switch) points the game at the data
+	// folder through STORAGE_ROOT. When it is set, use it as the root instead
+	// of the current directory.
 	if(getenv("STORAGE_ROOT") != NULL) {
 		strcpy(ms_rootDirName, getenv("STORAGE_ROOT"));
 		strcat(ms_rootDirName, "/");
-        debug("Android: Root Dir: %s\n", ms_rootDirName);
+		debug("Storage root: %s\n", ms_rootDirName);
 	}
 #elif defined(__APPLE__)
 	FindBundledGameFiles(bundledGameFilesDir, sizeof(bundledGameFilesDir));
@@ -479,8 +483,9 @@ CFileMgr::LoadFile(const char *file, uint8 *buf, int maxlen, const char *mode)
 	ssize_t n, len;
 
 	fd = myfopen(file, mode);
-	if(fd == 0)
+	if(fd == 0) {
 		return -1;
+	}
 	len = 0;
 	do{
 		n = myfread(buf + len, 1, 0x4000, fd);

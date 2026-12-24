@@ -6,20 +6,37 @@
 #include "PlayerInfo.h"
 #include "Collision.h"
 
+// The sector grid below depends on the BR asset switches. Including the
+// config here keeps World.h usable on its own: an undefined macro in an
+// #if would silently fall back to the narrow grid.
+#include "br_config.h"
+
 /* Sectors span from -2400 to 1600 in x and -2000 to 2000 y.
  * With 80x80 sectors, each is 50x50 units. */
 
 #define SECTOR_SIZE_X (50.0f)
 #define SECTOR_SIZE_Y (50.0f)
 
+#if BR_ASSETS_WIDE_WORLD
+// The Black Russia world spans roughly -4000..+4000 on both axes, which does
+// not fit the original 80x80 sector grid. Wide builds use a doubled grid.
+#define NUMSECTORS_X (160)
+#define NUMSECTORS_Y (160)
+#else
 #define NUMSECTORS_X (80)
 #define NUMSECTORS_Y (80)
+#endif
 
 #define WORLD_SIZE_X (NUMSECTORS_X * SECTOR_SIZE_X)
 #define WORLD_SIZE_Y (NUMSECTORS_Y * SECTOR_SIZE_Y)
 
+#if BR_ASSETS_WIDE_WORLD
+#define WORLD_MIN_X (-4000.0f)
+#define WORLD_MIN_Y (-4000.0f)
+#else
 #define WORLD_MIN_X (-2400.0f)
 #define WORLD_MIN_Y (-2000.0f)
+#endif
 
 #define WORLD_MAX_X (WORLD_MIN_X + WORLD_SIZE_X)
 #define WORLD_MAX_Y (WORLD_MIN_Y + WORLD_SIZE_Y)
@@ -74,7 +91,7 @@ public:
 	static void Remove(CEntity *entity);
 	static void Add(CEntity *entity);
 
-	static CSector *GetSector(int x, int y) { if (x > NUMSECTORS_X - 1 || y > NUMSECTORS_Y - 1) return &ms_aSectors[0][0]; return &ms_aSectors[y][x]; }
+	static CSector *GetSector(int x, int y) { if (x < 0 || y < 0 || x >= NUMSECTORS_X || y >= NUMSECTORS_Y) return &ms_aSectors[0][0]; return &ms_aSectors[y][x]; }
 	static CPtrList &GetBigBuildingList(eLevelName i) { return ms_bigBuildingsList[i]; }
 	static CPtrList &GetMovingEntityList(void) { return ms_listMovingEntityPtrs; }
 	static uint16 GetCurrentScanCode(void) { return ms_nCurrentScanCode; }

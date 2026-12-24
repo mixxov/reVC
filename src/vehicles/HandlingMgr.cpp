@@ -138,7 +138,7 @@ void
 cHandlingDataMgr::LoadHandlingData(void)
 {
 	char *start, *end;
-	char line[201];	// weird value
+	char line[1024];	// Black Russia's handling.cfg has lines > 200 chars
 	char delim[4];	// not sure
 	char *word;
 	int field, handlingId;
@@ -149,8 +149,17 @@ cHandlingDataMgr::LoadHandlingData(void)
 	tBikeHandlingData *bikeHandling;
 
 	CFileMgr::SetDir("DATA");
-	CFileMgr::LoadFile(HandlingFilename, work_buff, sizeof(work_buff), "r");
+	ssize_t handlingLen = CFileMgr::LoadFile(HandlingFilename, work_buff, sizeof(work_buff) - 1, "r");
 	CFileMgr::SetDir("");
+
+	if(handlingLen <= 0) {
+		// Without this the parser below walks off the end of work_buff
+		// looking for a newline that isn't there (the file is missing or
+		// unreadable), which crashes the process with no useful log.
+		debug("LoadHandlingData: %s not found, handling data left at defaults\n", HandlingFilename);
+		return;
+	}
+	work_buff[handlingLen] = '\0';
 
 	start = (char*)work_buff;
 	end = start+1;
@@ -162,7 +171,7 @@ cHandlingDataMgr::LoadHandlingData(void)
 
 	while(keepGoing){
 		// find end of line
-		while(*end != '\n') end++;
+		while(*end != '\n' && *end != '\0') end++;
 
 		// get line
 		int32 lineLength = end - start;
@@ -170,8 +179,11 @@ cHandlingDataMgr::LoadHandlingData(void)
 		// CRs are left untouched. we assume every line ends in one
 		lineLength--;
 #endif
-		strncpy(line, start, lineLength);
-		line[lineLength] = '\0';
+		int32 copyLen = lineLength;
+		if (copyLen >= (int32)sizeof(line))
+			copyLen = (int32)sizeof(line) - 1;
+		strncpy(line, start, copyLen);
+		line[copyLen] = '\0';
 		start = end+1;
 		end = start+1;
 
@@ -189,7 +201,12 @@ cHandlingDataMgr::LoadHandlingData(void)
 					case  0: break;
 					case  1:
 						handlingId = FindExactWord(word, (const char*)VehicleNames, 14, NUMHANDLINGS);
-						assert(handlingId >= 0 && handlingId < NUMHANDLINGS);
+						if (handlingId < 0 || handlingId >= NUMHANDLINGS) {
+							// Black Russia's handling.cfg lists vehicles this VC
+							// build has no entry for — skip the whole line.
+							word = nil;
+							break;
+						}
 						bikeHandling = GetBikePointer(handlingId);
 						bikeHandling->nIdentifier = (tVehicleType)handlingId;
 						break;
@@ -222,7 +239,12 @@ cHandlingDataMgr::LoadHandlingData(void)
 					case  0: break;
 					case  1:
 						handlingId = FindExactWord(word, (const char*)VehicleNames, 14, NUMHANDLINGS);
-						assert(handlingId >= 0 && handlingId < NUMHANDLINGS);
+						if (handlingId < 0 || handlingId >= NUMHANDLINGS) {
+							// Black Russia's handling.cfg lists vehicles this VC
+							// build has no entry for — skip the whole line.
+							word = nil;
+							break;
+						}
 						flyingHandling = GetFlyingPointer(handlingId);
 						flyingHandling->nIdentifier = (tVehicleType)handlingId;
 						break;
@@ -257,7 +279,12 @@ cHandlingDataMgr::LoadHandlingData(void)
 					case  0: break;
 					case  1:
 						handlingId = FindExactWord(word, (const char*)VehicleNames, 14, NUMHANDLINGS);
-						assert(handlingId >= 0 && handlingId < NUMHANDLINGS);
+						if (handlingId < 0 || handlingId >= NUMHANDLINGS) {
+							// Black Russia's handling.cfg lists vehicles this VC
+							// build has no entry for — skip the whole line.
+							word = nil;
+							break;
+						}
 						boatHandling = GetBoatPointer(handlingId);
 						boatHandling->nIdentifier = (tVehicleType)handlingId;
 						break;
@@ -280,55 +307,132 @@ cHandlingDataMgr::LoadHandlingData(void)
 				}
 			}else{
 				field = 0;
+				// Black Russia's handling.cfg uses the SA column layout, NOT the VC one:
+				// SA drops one traction column before the gears and adds suspension extra
+				// columns before the flags. A VC line has 33 tokens, a BR/SA line has 36.
+				//   SA:  1=mass 2=turnMass 3=drag 4=comX 5=comY 6=comZ 7=subm 8=trMult
+				//        9=trLoss 10=trBias 11=gears 12=maxvel 13=accel 14=inertia
+				//        15=drive 16=engine 17=brake 18=brakebias 19=abs 20=steer
+				//        21=suspF 22=suspD 23=suspHigh 24=seat 25=coldmg
+				//        26=uppL 27=lowL 28=bias 29=anti 30=monetary 31=anim 32=flags
+				//        33=frontL 34=rearL
+				int saLayout = 0;
+				{
+					char probe[1024];
+					strncpy(probe, line, sizeof(probe));
+					probe[sizeof(probe)-1] = '\0';
+					int n = 0;
+					for(char *w = strtok(probe, " \t"); w; w = strtok(nil, " \t")) n++;
+					saLayout = (n >= 34);
+				}
 				strcpy(delim, " \t");
 				// FIX: game seems to use a do-while loop here
 				for(word = strtok(line, delim); word; word = strtok(nil, delim)){
-					switch(field){
-					case  0:
-						handlingId = FindExactWord(word, (const char*)VehicleNames, 14, NUMHANDLINGS);
-						assert(handlingId >= 0 && handlingId < NUMHANDLINGS);
-						handling = &HandlingData[handlingId];
-						handling->nIdentifier = (tVehicleType)handlingId;
-						break;
-					case  1: handling->fMass = atof(word); break;
-					case  2: handling->Dimension.x = atof(word); break;
-					case  3: handling->Dimension.y = atof(word); break;
-					case  4: handling->Dimension.z = atof(word); break;
-					case  5: handling->CentreOfMass.x = atof(word); break;
-					case  6: handling->CentreOfMass.y = atof(word); break;
-					case  7: handling->CentreOfMass.z = atof(word); break;
-					case  8: handling->nPercentSubmerged = atoi(word); break;
-					case  9: handling->fTractionMultiplier = atof(word); break;
-					case 10: handling->fTractionLoss = atof(word); break;
-					case 11: handling->fTractionBias = atof(word); break;
-					case 12: handling->Transmission.nNumberOfGears = atoi(word); break;
-					case 13: handling->Transmission.fMaxVelocity = atof(word); break;
-					case 14: handling->Transmission.fEngineAcceleration = atof(word) * 0.4; break;
-					case 15: handling->Transmission.nDriveType = word[0]; break;
-					case 16: handling->Transmission.nEngineType = word[0]; break;
-					case 17: handling->fBrakeDeceleration = atof(word); break;
-					case 18: handling->fBrakeBias = atof(word); break;
-					case 19: handling->bABS = !!atoi(word); break;
-					case 20: handling->fSteeringLock = atof(word); break;
-					case 21: handling->fSuspensionForceLevel = atof(word); break;
-					case 22: handling->fSuspensionDampingLevel = atof(word); break;
-					case 23: handling->fSeatOffsetDistance = atof(word); break;
-					case 24: handling->fCollisionDamageMultiplier = atof(word); break;
-					case 25: handling->nMonetaryValue = atoi(word); break;
-					case 26: handling->fSuspensionUpperLimit = atof(word); break;
-					case 27: handling->fSuspensionLowerLimit = atof(word); break;
-					case 28: handling->fSuspensionBias = atof(word); break;
-					case 29: handling->fSuspensionAntidiveMultiplier = atof(word); break;
-					case 30:
-						sscanf(word, "%x", &handling->Flags);
-						handling->Transmission.Flags = handling->Flags;
-						break;
-					case 31: handling->FrontLights = atoi(word); break;
-					case 32: handling->RearLights = atoi(word); break;
+					if(saLayout){
+						// SA column mapping
+						switch(field){
+						case  0:
+							handlingId = FindExactWord(word, (const char*)VehicleNames, 14, NUMHANDLINGS);
+							if (handlingId < 0 || handlingId >= NUMHANDLINGS) { word = nil; break; }
+							handling = &HandlingData[handlingId];
+							handling->nIdentifier = (tVehicleType)handlingId;
+							break;
+						case  1: handling->fMass = atof(word); break;
+						// 2 = turnMass: recomputed by ConvertDataToGameUnits, skip
+						case  3: break;	// drag coefficient — VC recomputes air resistance
+						case  4: handling->CentreOfMass.x = atof(word); break;
+						case  5: handling->CentreOfMass.y = atof(word); break;
+						case  6: handling->CentreOfMass.z = atof(word); break;
+						case  7: handling->nPercentSubmerged = atoi(word); break;
+						case  8: handling->fTractionMultiplier = atof(word); break;
+						case  9: handling->fTractionLoss = atof(word); break;
+						case 10: handling->fTractionBias = atof(word); break;
+						case 11: handling->Transmission.nNumberOfGears = atoi(word); break;
+						case 12: handling->Transmission.fMaxVelocity = atof(word); break;
+						case 13: handling->Transmission.fEngineAcceleration = atof(word) * 0.4; break;
+						case 14: break;	// engine inertia — no VC field
+						case 15: handling->Transmission.nDriveType = word[0]; break;
+						case 16: handling->Transmission.nEngineType = word[0]; break;
+						case 17: handling->fBrakeDeceleration = atof(word); break;
+						case 18: handling->fBrakeBias = atof(word); break;
+						case 19: handling->bABS = !!atoi(word); break;
+						case 20: handling->fSteeringLock = atof(word); break;
+						case 21: handling->fSuspensionForceLevel = atof(word); break;
+						case 22: handling->fSuspensionDampingLevel = atof(word); break;
+						case 23: break;	// suspension high speed damping — no VC field
+						case 24: handling->fSeatOffsetDistance = atof(word); break;
+						case 25: handling->fCollisionDamageMultiplier = atof(word); break;
+						case 26: handling->fSuspensionUpperLimit = atof(word); break;
+						case 27: handling->fSuspensionLowerLimit = atof(word); break;
+						case 28: handling->fSuspensionBias = atof(word); break;
+						case 29: handling->fSuspensionAntidiveMultiplier = atof(word); break;
+						case 30: handling->nMonetaryValue = atoi(word); break;
+						case 31: break;	// anim group — no VC field
+						case 32:
+							sscanf(word, "%x", &handling->Flags);
+							handling->Transmission.Flags = handling->Flags;
+							break;
+						case 33: handling->FrontLights = atoi(word); break;
+						case 34: handling->RearLights = atoi(word); break;
+						}
+					}else{
+						// original VC column mapping
+						switch(field){
+						case  0:
+							handlingId = FindExactWord(word, (const char*)VehicleNames, 14, NUMHANDLINGS);
+							if (handlingId < 0 || handlingId >= NUMHANDLINGS) { word = nil; break; }
+							handling = &HandlingData[handlingId];
+							handling->nIdentifier = (tVehicleType)handlingId;
+							break;
+						case  1: handling->fMass = atof(word); break;
+						case  2: handling->Dimension.x = atof(word); break;
+						case  3: handling->Dimension.y = atof(word); break;
+						case  4: handling->Dimension.z = atof(word); break;
+						case  5: handling->CentreOfMass.x = atof(word); break;
+						case  6: handling->CentreOfMass.y = atof(word); break;
+						case  7: handling->CentreOfMass.z = atof(word); break;
+						case  8: handling->nPercentSubmerged = atoi(word); break;
+						case  9: handling->fTractionMultiplier = atof(word); break;
+						case 10: handling->fTractionLoss = atof(word); break;
+						case 11: handling->fTractionBias = atof(word); break;
+						case 12: handling->Transmission.nNumberOfGears = atoi(word); break;
+						case 13: handling->Transmission.fMaxVelocity = atof(word); break;
+						case 14: handling->Transmission.fEngineAcceleration = atof(word) * 0.4; break;
+						case 15: handling->Transmission.nDriveType = word[0]; break;
+						case 16: handling->Transmission.nEngineType = word[0]; break;
+						case 17: handling->fBrakeDeceleration = atof(word); break;
+						case 18: handling->fBrakeBias = atof(word); break;
+						case 19: handling->bABS = !!atoi(word); break;
+						case 20: handling->fSteeringLock = atof(word); break;
+						case 21: handling->fSuspensionForceLevel = atof(word); break;
+						case 22: handling->fSuspensionDampingLevel = atof(word); break;
+						case 23: handling->fSeatOffsetDistance = atof(word); break;
+						case 24: handling->fCollisionDamageMultiplier = atof(word); break;
+						case 25: handling->nMonetaryValue = atoi(word); break;
+						case 26: handling->fSuspensionUpperLimit = atof(word); break;
+						case 27: handling->fSuspensionLowerLimit = atof(word); break;
+						case 28: handling->fSuspensionBias = atof(word); break;
+						case 29: handling->fSuspensionAntidiveMultiplier = atof(word); break;
+						case 30:
+							sscanf(word, "%x", &handling->Flags);
+							handling->Transmission.Flags = handling->Flags;
+							break;
+						case 31: handling->FrontLights = atoi(word); break;
+						case 32: handling->RearLights = atoi(word); break;
+						}
 					}
 					field++;
 				}
-				ConvertDataToGameUnits(handling);
+				if(handling){
+					// SA rows don't carry VC dimensions; derive a sane box from the turn
+					// mass so air resistance and turn mass don't compute against zeros.
+					if(saLayout && handling->Dimension.x == 0.0f){
+						handling->Dimension.x = 2.0f;
+						handling->Dimension.y = 5.0f;
+						handling->Dimension.z = 1.5f;
+					}
+					ConvertDataToGameUnits(handling);
+				}
 			}
 		}
 	}

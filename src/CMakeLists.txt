@@ -38,7 +38,20 @@ if(ANDROID)
             GLESv3
             OpenSLES
     )
+
+    # The SDL2::SDL2 imported target is defined by cmake/android/AndroidConfig.cmake
+    # (included from android/launcher/app/CMakeLists.txt before this file runs).
+    if(TARGET SDL2::SDL2)
+        target_link_libraries(${EXECUTABLE} PRIVATE SDL2::SDL2)
+    endif()
 endif()
+
+# zlib: deflate for the Black Russia .bpc (ZIP) containers, see src/extras/custom/br.
+# The BR asset pipeline is compiled on every platform (src/CMakeLists.txt globs
+# *.cpp recursively), so zlib is required everywhere, not only on Android.
+find_package(ZLIB REQUIRED)
+target_link_libraries(${EXECUTABLE} PRIVATE ZLIB::ZLIB)
+target_compile_definitions(${EXECUTABLE} PRIVATE BR_HAVE_ZLIB)
 
 target_include_directories(${EXECUTABLE}
     PRIVATE
@@ -61,6 +74,11 @@ if(LIBRW_PLATFORM_D3D9)
 endif()
 
 if(ANDROID)
+    if(ANDROID_ABI STREQUAL "armeabi-v7a")
+        target_compile_definitions(${EXECUTABLE} PRIVATE ANDROID_x32=1)
+    else()
+        target_compile_definitions(${EXECUTABLE} PRIVATE ANDROID_x32=0)
+    endif()
     target_compile_definitions(${EXECUTABLE} PRIVATE
             ANDROID
             _ANDROID

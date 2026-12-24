@@ -694,6 +694,7 @@ CPlane::InitPlanes(void)
 	// Jumbo
 	if(pPathNodes == nil){
 		pPathNodes = LoadPath("data\\paths\\flight.dat", NumPathNodes, TotalLengthOfFlightPath, true);
+		if(!pPathNodes) return;
 
 		// Figure out which nodes are on ground
 		for(i = 0; i < NumPathNodes; i++){
@@ -817,7 +818,10 @@ CPlane::LoadPath(char const *filename, int32 &numNodes, float &totalLength, bool
 	int bp, lp;
 	int i;
 
-	CFileMgr::LoadFile(filename, work_buff, sizeof(work_buff), "r");
+	numNodes = 0;
+	totalLength = 0.0f;
+	if(CFileMgr::LoadFile(filename, work_buff, sizeof(work_buff), "r") <= 0)
+		return nil;
 	*gString = '\0';
 	for(bp = 0, lp = 0; work_buff[bp] != '\n'; bp++, lp++)
 		gString[lp] = work_buff[bp];

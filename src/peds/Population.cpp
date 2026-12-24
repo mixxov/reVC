@@ -177,11 +177,19 @@ CPopulation::LoadPedGroups()
 	CFileMgr::ChangeDir("\\DATA\\");
 	fd = CFileMgr::OpenFile("PEDGRP.DAT", "r");
 	CFileMgr::ChangeDir("\\");
-	while (CFileMgr::ReadLine(fd, line, sizeof(line))) {
+	// Never use the zero-initialized player slot for missing civilian groups.
+	CBaseModelInfo *civilian = CModelInfo::GetModelInfo(MI_MALE01);
+	const int fallback = civilian && civilian->GetModelType() == MITYPE_PED ? MI_MALE01 : -1;
+	for (auto &group : ms_pPedGroups)
+		for (int32 &model : group.models) model = fallback;
+	if (!fd) {
+		return;
+	}
+	while (nextPedGroup < NUMPEDGROUPS && CFileMgr::ReadLine(fd, line, sizeof(line))) {
 		int end;
 		// find end of line
 		for (end = 0; ; end++) {
-			if (line[end] == '\n')
+			if (line[end] == '\n' || !line[end])
 				break;
 			if (line[end] == ',' || line[end] == '\r')
 				line[end] = ' ';
@@ -201,9 +209,9 @@ CPopulation::LoadPedGroups()
 			for (nextWhitespace = cursor; line[nextWhitespace] > ' '; ++nextWhitespace)
 				;
 
-			if (cursor == nextWhitespace)
+			if (cursor == nextWhitespace || nextWhitespace - cursor >= (int)sizeof(modelName))
 				break;
-			
+
 			// read until next whitespace
 			strncpy(modelName, &line[cursor], nextWhitespace - cursor);
 			modelName[nextWhitespace - cursor] = '\0';

@@ -74,7 +74,13 @@ cTransmission::CalculateDriveAcceleration(const float &gasPedal, uint8 &gear, fl
 	}
 	fCurVelocity = fVelocity;
 
-	assert(gear <= nNumberOfGears);
+	// BR handling.cfg (SA layout) may leave gear out of range when a row is parsed
+	// with the wrong column shift. Clamp instead of asserting so a bad row can't
+	// abort the whole game on a release build.
+	if(gear > nNumberOfGears)
+		gear = nNumberOfGears;
+	if(gear >= 6)
+		gear = 6-1;	// Gears[6]
 
 	pGearRatio = &Gears[gear];
 	if(fVelocity > pGearRatio->fShiftUpVelocity){

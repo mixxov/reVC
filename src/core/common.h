@@ -297,6 +297,38 @@ extern int strcasecmp(const char *str1, const char *str2);
 extern int strncasecmp(const char *str1, const char *str2, size_t len);
 #endif
 
+// ---------------------------------------------------------------------------
+// BRLOG / BRTRACE — портативный лог с тегом.
+//
+// На Android сообщения уходят в logcat под тегом "BRCACHE"/"BRTRACE", на
+// десктопе — в stderr. Раньше эти вызовы были зашиты прямо как
+// __android_log_print(...), из-за чего весь код BR-интеграции жил под
+// #ifdef ANDROID и не собирался на PC. Теперь макрос один и тот же на всех
+// платформах, а платформа выбирается внутри.
+// ---------------------------------------------------------------------------
+#if defined(ANDROID)
+#include <android/log.h>
+#define BRLOGI(tag, ...) __android_log_print(ANDROID_LOG_INFO,  tag, __VA_ARGS__)
+#define BRLOGW(tag, ...) __android_log_print(ANDROID_LOG_WARN,  tag, __VA_ARGS__)
+#define BRLOGE(tag, ...) __android_log_print(ANDROID_LOG_ERROR, tag, __VA_ARGS__)
+#else
+#include <cstdio>
+// Формат "%s" не требует аргументов, поэтому sprintf не нужен.
+#define BRLOGI(tag, ...) do { std::fprintf(stderr, "[" tag "] "); std::fprintf(stderr, __VA_ARGS__); std::fputc('\n', stderr); } while (0)
+#define BRLOGW(tag, ...) do { std::fprintf(stderr, "[" tag "] WARN: "); std::fprintf(stderr, __VA_ARGS__); std::fputc('\n', stderr); } while (0)
+#define BRLOGE(tag, ...) do { std::fprintf(stderr, "[" tag "] ERROR: "); std::fprintf(stderr, __VA_ARGS__); std::fputc('\n', stderr); } while (0)
+#endif
+
+// Включение Black Russia-контента (мир, модели, текстуры).
+//
+// BR-контент есть на всех платформах, но карта мира и GR-сетка отличаются:
+// Android использует удвоенную сетку секторов (160x160) и другой диапазон
+// координат. Поэтому выключать BR только по "#ifdef ANDROID" нельзя —
+// на PC нужен тот же мир, но с исходной сеткой 80x80.
+//
+// Подробности и список макросов — в br_config.h.
+#include "br_config.h"
+
 extern wchar *AllocUnicode(const char*src);
 
 #define Clamp(v, low, high) ((v)<(low) ? (low) : (v)>(high) ? (high) : (v))

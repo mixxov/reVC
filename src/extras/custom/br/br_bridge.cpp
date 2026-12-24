@@ -1,0 +1,187 @@
+// br_bridge.cpp — see br_bridge.h
+#include "br_bridge.h"
+
+#include "common.h"
+#include "RwHelper.h"
+#include "br_catalog.h"
+#include "br_log.h"
+#include "br_mod.h"
+#include "Vehicle.h"
+#include "VisibilityPlugins.h"
+#include "RpAnimBlend.h"
+
+RpClump *br::LoadModAsClump(const char *name)
+{
+	std::vector<uint8_t> raw;
+	if (!GetCatalog().Read(name, raw)) {
+		BRLOG("model %s not found in catalog", name);
+		return nullptr;
+	}
+
+	std::vector<uint8_t> rw;
+	int variant = -1;
+	if (!DecryptMod(raw.data(), raw.size(), rw, &variant)) {
+		BRLOG("model %s: DecryptMod failed", name);
+		return nullptr;
+	}
+	// BR и librw используют ОДНО соглашение: size НЕ включает 12-байтный
+	// заголовок (подтверждено эталоном brformats.h:writeNode). Никакого
+	// "size += 12" — он даёт чтение на 12 байт дальше и stack corruption.
+	BRLOG("model %s: variant=%d, rw=%d bytes (no size fixup)",
+	      name, variant, (int)rw.size());
+
+	RwMemory mem;
+	mem.start = rw.data();
+	mem.length = rw.size();
+	RwStream *stream = RwStreamOpen(rwSTREAMMEMORY, rwSTREAMREAD, &mem);
+	if (!stream) {
+		BRLOG("model %s: RwStreamOpen failed", name);
+		return nullptr;
+	}
+	RpClump *clump = nullptr;
+	if (RwStreamFindChunk(stream, rwID_CLUMP, nil, nil)) {
+		clump = RpClumpStreamRead(stream);
+		BRLOG("model %s: clump=%p variant=%d rw=%d bytes", name, (void*)clump, variant, (int)rw.size());
+	} else {
+		BRLOG("model %s: no CLUMP chunk (first bytes %02x %02x %02x %02x)",
+			name, rw[0], rw[1], rw[2], rw[3]);
+	}
+	RwStreamClose(stream, &mem);
+	return clump;
+}
+
+RpClump *br::LoadPedClump(const char *name)
+{
+	RpClump *rig = LoadModAsClump(name);
+	if(!rig) return nil;
+	RpHAnimHierarchy *hier = GetAnimHierarchyFromClump(rig);
+	RpAtomic *atomic = GetFirstAtomic(rig);
+	RpGeometry *geometry = atomic ? RpAtomicGetGeometry(atomic) : nil;
+	RpSkin *skin = geometry ? RpSkinGeometryGetSkin(geometry) : nil;
+	if(!skin || !hier || !hier->interpolator || hier->numNodes <= 0 || hier->numNodes > 64 ||
+	   RpSkinGetNumBones(skin) != (uint32)hier->numNodes){
+		BRLOG("%s: incompatible skin/hierarchy", name);
+		RpClumpDestroy(rig);
+		return nil;
+	}
+	// BR skin textures use the opposite V origin. Do this once before cloning.
+	if(RpGeometryGetNumTexCoordSets(geometry)){
+		RwTexCoords *uv = RpGeometryGetVertexTexCoords(geometry, rwTEXTURECOORDINATEINDEX0);
+		for(int v = 0; v < RpGeometryGetNumVertices(geometry); ++v)
+			uv[v].v = 1.0f - uv[v].v;
+	}
+	return rig;
+}
+
+static void EnsureWheelFrames(RpClump *clump, const char *name);
+
+RpClump *br::LoadVehicleClump(const char *name)
+{
+	// BR vehicle meshes use the same V-origin inversion as every other .mod in
+	// the cache (see LoadBrWorld's per-model V-flip). Apply it once here.
+	RpClump *clump = LoadModAsClump(name);
+	if(!clump) return nil;
+	RpAtomic *atomic = GetFirstAtomic(clump);
+	RpGeometry *geometry = atomic ? RpAtomicGetGeometry(atomic) : nil;
+	if(geometry && RpGeometryGetNumTexCoordSets(geometry)){
+		RwTexCoords *uv = RpGeometryGetVertexTexCoords(geometry, rwTEXTURECOORDINATEINDEX0);
+		for(int v = 0; v < RpGeometryGetNumVertices(geometry); ++v)
+			uv[v].v = 1.0f - uv[v].v;
+	}
+	// BR vehicle meshes don't carry the wheel dummy frames that CAutomobile needs
+	// (GetWheelPosn -> GetFrameFromId(CAR_WHEEL_*) -> nil -> RwFrameGetMatrix(nil) ->
+	// SIGSEGV at 0x60). Synthesize LF/LB/RF/RB wheel frames at the bbox corners so
+	// the suspension code finds real frames.
+	EnsureWheelFrames(clump, name);
+	return clump;
+}
+
+// Attach the four wheel dummy frames (with the hierarchy ids SetupModelNodes /
+// GetWheelPosn look up) at the corners of the mesh bounding box. Only adds the
+// frames that are actually missing, so a model that does ship its own dummies
+// keeps them.
+static void EnsureWheelFrames(RpClump *clump, const char *name)
+{
+	if(!clump) return;
+	RwFrame *root = RpClumpGetFrame(clump);
+	RpAtomic *atomic = GetFirstAtomic(clump);
+	RpGeometry *geometry = atomic ? RpAtomicGetGeometry(atomic) : nil;
+	if(!root || !geometry || !geometry->numMorphTargets) return;
+	RwV3d *verts = RpMorphTargetGetVertices(RpGeometryGetMorphTarget(geometry, 0));
+	if(!verts) return;
+	const int nv = RpGeometryGetNumVertices(geometry);
+	float lo[3] = { 1e9f, 1e9f, 1e9f }, hi[3] = { -1e9f, -1e9f, -1e9f };
+	for(int i = 0; i < nv; i++)
+		for(int a = 0; a < 3; a++){
+			float c = a == 0 ? verts[i].x : a == 1 ? verts[i].y : verts[i].z;
+			if(c < lo[a]) lo[a] = c;
+			if(c > hi[a]) hi[a] = c;
+		}
+	const float inset = 0.25f;	// keep wheels off the very corners
+	const float xl = lo[0] + inset, xr = hi[0] - inset;
+	const float yf = hi[1] - inset, yb = lo[1] + inset;
+	const float zg = lo[2];		// wheels sit at the bottom of the mesh
+	struct { int32 id; float x, y, z; } wheels[] = {
+		{ CAR_WHEEL_LF, xl, yf, zg },
+		{ CAR_WHEEL_LB, xl, yb, zg },
+		{ CAR_WHEEL_RF, xr, yf, zg },
+		{ CAR_WHEEL_RB, xr, yb, zg },
+	};
+	for(int i = 0; i < 4; i++){
+		if(CClumpModelInfo::GetFrameFromId(clump, wheels[i].id))
+			continue;	// already present
+		RwFrame *f = RwFrameCreate();
+		if(!f) continue;
+		RwFrameSetIdentity(f);
+		RwV3d p = { wheels[i].x, wheels[i].y, wheels[i].z };
+		RwFrameTranslate(f, &p, rwCOMBINEREPLACE);
+		RwFrameAddChild(root, f);
+		CVisibilityPlugins::SetFrameHierarchyId(f, wheels[i].id);
+		BRLOG("%s: synthesized wheel frame id=%d", name, (int)wheels[i].id);
+	}
+}
+
+// A skinned instance with its own HAnim interpolator and anim blend data.
+// Lives here (not in AnimManager.cpp) so the BR module stays self-contained:
+// the loader must not depend on the animation subsystem being wired up.
+RpClump *br::LoadAnimationRig(const char *name)
+{
+	RpClump *rig = br::LoadPedClump(name);
+	if(!rig) return nil;
+	RpHAnimHierarchy *hier = GetAnimHierarchyFromClump(rig);
+	RpHAnimAnimation *anim = HAnimAnimationCreateForHierarchy(hier);
+	if(!anim){
+		RpClumpDestroy(rig);
+		return nil;
+	}
+	if(!hier->interpolator->setCurrentAnim(anim)){
+		RpHAnimAnimationDestroy(anim);
+		RpClumpDestroy(rig);
+		return nil;
+	}
+	RpClumpForAllAtomics(rig, [](RpAtomic *part, void *data) -> RpAtomic * {
+		if(RpSkinGeometryGetSkin(RpAtomicGetGeometry(part)))
+			RpSkinAtomicSetHAnimHierarchy(part, (RpHAnimHierarchy*)data);
+		return part;
+	}, hier);
+	RpAnimBlendClumpInit(rig);
+	BRLOG("rig=%s bones=%d", name, hier->numNodes);
+	return rig;
+}
+
+void br::DestroyAnimationRig(RpClump *rig)
+{
+	if(!rig) return;
+	if(gpAnimBlendClump == *RPANIMBLENDCLUMPDATA(rig)) gpAnimBlendClump = nil;
+	RpClumpForAllAtomics(rig, AtomicRemoveAnimFromSkinCB, nil);
+	RpClumpDestroy(rig);
+}
+
+void br::DebugLoadFirstModel()
+{
+	// arrow.mod is the smallest well-formed model; use it as the canary.
+	RpClump *c = LoadModAsClump("arrow.mod");
+	BRLOG("DebugLoadFirstModel: %s", c ? "OK" : "FAILED");
+	if (c)
+		RpClumpDestroy(c);
+}

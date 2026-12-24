@@ -6,6 +6,10 @@
 #include "RwHelper.h"
 #include "TxdStore.h"
 
+#if BR_ASSETS && defined(RW_GL3)
+#include "br_catalog.h"
+#endif
+
 CPool<TxdDef,TxdDef> *CTxdStore::ms_pTxdPool;
 RwTexDictionary *CTxdStore::ms_pStoredTxd;
 
@@ -146,9 +150,21 @@ CTxdStore::LoadTxd(int slot, const char *filename)
 #ifdef GTA_PC
 	_rwD3D8TexDictionaryEnableRasterFormatConversion(true);
 #endif
-	do
-		stream = RwStreamOpen(rwSTREAMFILENAME, rwSTREAMREAD, filename);
-	while(stream == nil);
+	stream = RwStreamOpen(rwSTREAMFILENAME, rwSTREAMREAD, filename);
+	if(stream == nil){
+#if BR_ASSETS && defined(RW_GL3)
+		// BR menu textures are resolved by the BTX reader on RwTextureRead.
+		if(br::GetCatalog().ArchiveCount() &&
+		   (!strcmp(filename, "MODELS/FRONTEN1.TXD") || !strcmp(filename, "MODELS/FRONTEN2.TXD"))){
+			if(!GetSlot(slot)->texDict)
+				Create(slot);
+			debug("BR frontend: using BTX reader for %s\n", filename);
+			return GetSlot(slot)->texDict != nil;
+		}
+#endif
+		debug("Failed to open TXD: %s\n", filename);
+		return false;
+	}
 	ret = LoadTxd(slot, stream);
 	RwStreamClose(stream, nil);
 	return ret;

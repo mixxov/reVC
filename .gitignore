@@ -364,3 +364,7 @@ codewarrior/Release/
 codewarrior/Debug/
 
 src/extras/GitSHA1.cpp
+
+# Black Russia asset loader: локальная сборка selftest и синтетический кэш
+build_br/
+br_cache/

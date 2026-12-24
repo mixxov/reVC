@@ -52,6 +52,10 @@ long _dwOperatingSystemVersion;
 #include "Font.h"
 #include "MemoryMgr.h"
 
+#if BR_ASSETS
+#include "br_catalog.h"
+#endif
+
 // This is defined on project-level, via premake5 or cmake
 #ifdef GET_KEYBOARD_INPUT_FROM_X11
 #include <X11/Xlib.h>
@@ -1952,6 +1956,12 @@ main(int argc, char *argv[])
 
 #ifdef USE_CUSTOM_ALLOCATOR
 	InitMemoryMgr();
+#endif
+
+#if BR_ASSETS
+	// Black Russia .bpc cache: open the ZIP containers before the engine
+	// starts so the texture reader and the model loader can find the assets.
+	br::InitFromStorage();
 #endif
 
 #if !defined(_WIN32) && !defined(__SWITCH__)
