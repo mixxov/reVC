@@ -492,6 +492,9 @@ project "reVC"
 		dependson "zlib"
 		defines { "BR_ASSETS=1", "BR_HAVE_ZLIB" }
 		includedirs { "vendor/zlib" }
+		-- premake does not turn a targetname link into a project library path
+		-- automatically, so point the linker at the zlib static lib explicitly.
+		libdirs { "bin/%{cfg.platform}/%{cfg.buildcfg}" }
 		links { "zlibstatic" }
 	else
 		defines { "BR_ASSETS=0" }
