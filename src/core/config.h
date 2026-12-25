@@ -20,8 +20,9 @@ enum Config {
 
 #ifdef BR_ASSETS
 	// Black Russia uses much higher model ids than the vanilla game: the
-	// peds.ide goes up to 19902, so 6500 slots would drop 256 peds.
-	MODELINFOSIZE = 20480,
+	// peds.ide goes up to 19902 and the .ide files under data/maps/IDE up
+	// to 31960, so 6500 slots would drop most of the content.
+	MODELINFOSIZE = 32768,
 #else
 	MODELINFOSIZE = 6500,	// 4900 on PS2
 #endif
@@ -36,7 +37,13 @@ enum Config {
 	// 50 weapons. The vanilla pools are exhausted after ~110 vehicles, and
 	// CModelInfo::Add*Model then returns nil, which leaves a hole in the
 	// model info array and crashes the engine on the first NULL lookup.
-	SIMPLEMODELSIZE = 6144,
+	//
+	// The simple model pool needs to be much bigger still: the .ide files
+	// under data/maps/IDE list 17876 simple models on their own (lod.ide
+	// alone has 3125), and the world loads another few hundred from the
+	// .mod archives. The vanilla pool of 3885 ran out long before that, so
+	// every model of the city was dropped.
+	SIMPLEMODELSIZE = 24576,
 	TIMEMODELSIZE = 385,
 	CLUMPMODELSIZE = 5,
 	WEAPONMODELSIZE = 64,

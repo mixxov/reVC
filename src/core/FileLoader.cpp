@@ -209,13 +209,19 @@ int CellKey(int x, int y) { return (x+64)*128+y+64; }
 
 int LoadMapModel(const char *name)
 {
-	if(available.empty()) return -1;
+	if(available.empty()){
+		BRLOGW("BRWORLD","model %s: no free model slot", name);
+		return -1;
+	}
 	int slot = available.back();
 	{
 		char member[32];
 		snprintf(member,sizeof(member),"%s.mod",name);
 		RpClump *clump = br::LoadModAsClump(member);
-		if(!clump) return -1;
+		if(!clump){
+			BRLOGW("BRWORLD","model %s: no clump", name);
+			return -1;
+		}
 		RpAtomic *atomic = GetFirstAtomic(clump);
 		RpGeometry *geo = atomic ? RpAtomicGetGeometry(atomic) : nil;
 		if(!geo){
@@ -266,7 +272,11 @@ int LoadMapModel(const char *name)
 		}
 		CSimpleModelInfo *mi = static_cast<CSimpleModelInfo*>(CModelInfo::GetModelInfo(slot));
 		if(!mi) mi = CModelInfo::AddSimpleModel(slot);
-		if(!mi){ delete col; RpClumpDestroy(clump); return -1; }
+		if(!mi){
+			BRLOGW("BRWORLD","model %s: no room for a simple model (slot %d)", name, slot);
+			delete col; RpClumpDestroy(clump);
+			return -1;
+		}
 		mi->Init();
 		mi->SetModelName(name);
 		mi->SetTexDictionary("generic");
