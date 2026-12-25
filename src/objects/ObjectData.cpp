@@ -94,7 +94,8 @@ CObjectData::Initialise(const char *filename)
 		*lp = '\n';
 #endif
 
-		assert(id < NUMOBJECTINFO);
+		if(id >= NUMOBJECTINFO)
+			break;
 		sscanf(line, "%s %f %f %f %f %f %f %f %d %d %d", name,
 			&ms_aObjectInfo[id].m_fMass,
 			&ms_aObjectInfo[id].m_fTurnMass,
@@ -117,7 +118,7 @@ CObjectData::Initialise(const char *filename)
 				|| ms_aObjectInfo[0].m_nCollisionDamageEffect != ms_aObjectInfo[id].m_nCollisionDamageEffect
 				|| ((ms_aObjectInfo[0].m_nSpecialCollisionResponseCases != ms_aObjectInfo[id].m_nSpecialCollisionResponseCases)
 					&& (ms_aObjectInfo[2].m_nSpecialCollisionResponseCases != ms_aObjectInfo[id].m_nSpecialCollisionResponseCases))) {
-				mi->SetObjectID(id++);
+				mi->SetObjectID(id);
 			} else if (ms_aObjectInfo[0].m_nSpecialCollisionResponseCases == ms_aObjectInfo[id].m_nSpecialCollisionResponseCases) {
 				if (ms_aObjectInfo[0].m_bCameraToAvoidThisObject == ms_aObjectInfo[id].m_bCameraToAvoidThisObject)
 					mi->SetObjectID(0);
@@ -129,6 +130,13 @@ CObjectData::Initialise(const char *filename)
 				mi->SetObjectID(3);
 		} else
 			debug("CObjectData: Cannot find object %s\n", name);
+
+		// The counter has to advance for every object, not only for the
+		// ones that get their own entry.
+		if(id < NUMOBJECTINFO - 1)
+			id++;
+		else
+			break;
 	}
 }
 

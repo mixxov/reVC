@@ -63,7 +63,13 @@ enum Config {
 #else
     MAXVEHICLESLOADED = 50, // 70 on mobile
 #endif
+#ifdef BR_ASSETS
+	// The Black Russia object.dat lists 1342 objects, the vanilla one
+	// only 210.
+	NUMOBJECTINFO = 2048,
+#else
 	NUMOBJECTINFO = 210,
+#endif
 
 	// Pool sizes
 	NUMPTRNODES = 50000,
