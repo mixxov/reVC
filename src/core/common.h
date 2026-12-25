@@ -318,9 +318,12 @@ extern int strncasecmp(const char *str1, const char *str2, size_t len);
 #else
 #include <cstdio>
 // Формат "%s" не требует аргументов, поэтому sprintf не нужен.
-#define BRLOGI(tag, ...) do { std::fprintf(stderr, "[" tag "] "); std::fprintf(stderr, __VA_ARGS__); std::fputc('\n', stderr); } while (0)
-#define BRLOGW(tag, ...) do { std::fprintf(stderr, "[" tag "] WARN: "); std::fprintf(stderr, __VA_ARGS__); std::fputc('\n', stderr); } while (0)
-#define BRLOGE(tag, ...) do { std::fprintf(stderr, "[" tag "] ERROR: "); std::fprintf(stderr, __VA_ARGS__); std::fputc('\n', stderr); } while (0)
+// stderr при перенаправлении в файл буферизуется блоками, и хвост лога
+// теряется, когда движок падает. Поэтому после каждой строки поток
+// сбрасывается - лог нужен в первую очередь при аварии.
+#define BRLOGI(tag, ...) do { std::fprintf(stderr, "[" tag "] "); std::fprintf(stderr, __VA_ARGS__); std::fputc('\n', stderr); std::fflush(stderr); } while (0)
+#define BRLOGW(tag, ...) do { std::fprintf(stderr, "[" tag "] WARN: "); std::fprintf(stderr, __VA_ARGS__); std::fputc('\n', stderr); std::fflush(stderr); } while (0)
+#define BRLOGE(tag, ...) do { std::fprintf(stderr, "[" tag "] ERROR: "); std::fprintf(stderr, __VA_ARGS__); std::fputc('\n', stderr); std::fflush(stderr); } while (0)
 #endif
 
 // Включение Black Russia-контента (мир, модели, текстуры).

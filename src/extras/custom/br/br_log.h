@@ -19,5 +19,6 @@
 		std::fprintf(stderr, "[BRCACHE] "); \
 		std::fprintf(stderr, __VA_ARGS__);  \
 		std::fprintf(stderr, "\n");         \
+		std::fflush(stderr);               \
 	} while (0)
 #endif
