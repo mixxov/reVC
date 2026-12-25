@@ -47,10 +47,10 @@ public:
 	{
 		m_lib = LoadLibraryA("dbghelp.dll");
 		if(!m_lib) return;
-		Initialize = (InitFn)GetProcAddress(m_lib, "SymInitializeW");
+		Initialize = (InitFn)GetProcAddress(m_lib, "SymInitialize");
 		Cleanup = (CleanupFn)GetProcAddress(m_lib, "SymCleanup");
-		LoadModule = (LoadModuleFn)GetProcAddress(m_lib, "SymLoadModuleExW");
-		FromAddr = (FromAddrFn)GetProcAddress(m_lib, "SymFromAddrW");
+		LoadModule = (LoadModuleFn)GetProcAddress(m_lib, "SymLoadModuleEx");
+		FromAddr = (FromAddrFn)GetProcAddress(m_lib, "SymFromAddr");
 		if(!Initialize || !Cleanup || !LoadModule || !FromAddr) return;
 		if(!Initialize(GetCurrentProcess(), nullptr, TRUE)) return;
 
@@ -90,9 +90,9 @@ public:
 		return true;
 	}
 private:
-	typedef BOOL (WINAPI *InitFn)(HANDLE, PCWSTR, BOOL);
+	typedef BOOL (WINAPI *InitFn)(HANDLE, PCSTR, BOOL);
 	typedef BOOL (WINAPI *CleanupFn)(void);
-	typedef DWORD64 (WINAPI *LoadModuleFn)(HANDLE, PCWSTR, PCHAR, PVOID, DWORD, PCWSTR, PVOID);
+	typedef DWORD64 (WINAPI *LoadModuleFn)(HANDLE, PCSTR, PCHAR, PVOID, DWORD, PCSTR, PVOID);
 	typedef BOOL (WINAPI *FromAddrFn)(HANDLE, DWORD64, PDWORD64, PSYMBOL_INFO);
 	HMODULE m_lib = nullptr;
 	InitFn Initialize = nullptr;

@@ -141,6 +141,10 @@ bool LoadBrAnimationFile(const char *name)
 	}
 
 	CAnimManager::SetAnimationBlockInfo(blockIndex, first, (int32)file.animations.size());
+	// The animations of Black Russia do not belong to a model of the original
+	// game, so the associations have to be built on the skeleton of the
+	// player model of the cache.
+	CAnimManager::SetAnimationBlockANP3(blockIndex);
 	BRLOG("animation %s: block %s, %d anims, %d tracks",
 	      name, file.block, (int)file.animations.size(), (int)tracks);
 	return true;

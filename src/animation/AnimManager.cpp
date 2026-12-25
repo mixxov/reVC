@@ -13,6 +13,7 @@
 #include "Streaming.h"
 #if BR_ASSETS
 #include "br_anim.h"
+#include "br_bridge.h"
 #endif
 
 CAnimBlock CAnimManager::ms_aAnimBlocks[NUMANIMBLOCKS];
@@ -1266,26 +1267,68 @@ CAnimManager::CreateAnimAssocGroups(void)
 {
 	int i, j;
 
+	if(ms_aAnimAssocGroups == nil)
+		return;
+#if BR_ASSETS
+	// The animations of Black Russia do not belong to a model of the original
+	// game, so the associations of those blocks are built on the skeleton of
+	// the player model of the cache. The skeleton is shared by all of them,
+	// so it is loaded once.
+	RpClump *rig = nil;
+#endif
+
 	for(i = 0; i < NUM_ANIM_ASSOC_GROUPS; i++){
 		CAnimBlock *block = GetAnimationBlock(ms_aAnimAssocDefinitions[i].blockName);
 		if(block == nil || !block->isLoaded || ms_aAnimAssocGroups[i].assocList)
 			continue;
 
-		CBaseModelInfo *mi = CModelInfo::GetModelInfo(ms_aAnimAssocDefinitions[i].modelIndex);
-		// The model behind the association may be missing (Black Russia
-		// does not ship every vanilla model) or not loaded yet. Then there
-		// is no clump to build the associations on.
-		if(mi == nil)
-			continue;
-		RpClump *clump = (RpClump*)mi->CreateInstance();
-		if(clump == nil)
-			continue;
-		RpAnimBlendClumpInit(clump);
-		CAnimBlendAssocGroup *group = &ms_aAnimAssocGroups[i];
 		const AnimAssocDefinition *def = &ms_aAnimAssocDefinitions[i];
+		RpClump *clump = nil;
+#if BR_ASSETS
+		if(block->isANP3){
+			if(rig == nil)
+				rig = br::LoadAnimationRig("player.mod");
+			if(rig == nil)
+				return;
+			clump = rig;
+		}else
+#endif
+		{
+			CBaseModelInfo *mi = CModelInfo::GetModelInfo(def->modelIndex);
+			// The model behind the association may be missing (Black Russia
+			// does not ship every vanilla model) or not loaded yet. Then there
+			// is no clump to build the associations on.
+			if(mi == nil)
+				continue;
+			clump = (RpClump*)mi->CreateInstance();
+			if(clump == nil)
+				continue;
+			RpAnimBlendClumpInit(clump);
+		}
+		CAnimBlendAssocGroup *group = &ms_aAnimAssocGroups[i];
 		group->groupId = i;
 		group->firstAnimId = def->animDescs[0].animId;
 		group->CreateAssociations(def->blockName, clump, def->animNames, def->numAnims);
+#if BR_ASSETS
+		if(clump == rig){
+			// The flags belong to the slot in the definition, but a clip that
+			// the block does not have is skipped, so the association list can
+			// be shorter than the definition. Match them up by name.
+			for(j = 0; j < group->numAssociations; j++){
+				CAnimBlendAssociation *assoc = &group->assocList[j];
+				if(assoc->hierarchy == nil)
+					continue;
+				for(int k = 0; k < def->numAnims; k++){
+					if(!strcasecmp(def->animNames[k], assoc->hierarchy->name)){
+						assoc->flags |= def->animDescs[k].flags;
+						break;
+					}
+				}
+			}
+			// The skeleton is shared, so it is not destroyed here.
+			continue;
+		}
+#endif
 		for(j = 0; j < group->numAssociations; j++){
 			CAnimBlendAssociation *assoc = group->GetAnimation(def->animDescs[j].animId);
 			if(assoc == nil)
@@ -1297,6 +1340,10 @@ CAnimManager::CreateAnimAssocGroups(void)
 			RpClumpForAllAtomics(clump, AtomicRemoveAnimFromSkinCB, nil);
 		RpClumpDestroy(clump);
 	}
+#if BR_ASSETS
+	if(rig)
+		br::DestroyAnimationRig(rig);
+#endif
 }
 
 void
@@ -1539,4 +1586,12 @@ CAnimManager::SetAnimationBlockInfo(int32 block, int32 firstIndex, int32 numAnim
 	ms_aAnimBlocks[block].firstIndex = firstIndex;
 	ms_aAnimBlocks[block].numAnims = numAnims;
 	ms_aAnimBlocks[block].isLoaded = true;
+}
+
+void
+CAnimManager::SetAnimationBlockANP3(int32 block)
+{
+	if(block < 0 || block >= NUMANIMBLOCKS)
+		return;
+	ms_aAnimBlocks[block].isANP3 = true;
 }

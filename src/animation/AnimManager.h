@@ -83,6 +83,10 @@ struct CAnimBlock
 {
 	char name[MAX_ANIMBLOCK_NAME];
 	bool isLoaded;
+	// The animations of Black Russia come in the ANP3 format. They do not
+	// belong to a model of the original game, so the associations are built
+	// on the skeleton of the player model of the cache instead.
+	bool isANP3;
 	int16 refCount;
 	int32 firstIndex;	// first animtion in ms_aAnimations
 	int32 numAnims;
@@ -157,6 +161,7 @@ public:
 	// Registers a new animation block (or returns the existing one).
 	static int32 RegisterAnimBlockChecked(const char *name);
 	static void SetAnimationBlockInfo(int32 block, int32 firstIndex, int32 numAnims);
+	static void SetAnimationBlockANP3(int32 block);
 	// Number of animations already stored in a block, and the index of the
 	// first one. Needed when one block is spread over several files.
 	static int32 GetAnimationBlockNumAnims(int32 block) {

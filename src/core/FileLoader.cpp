@@ -491,7 +491,9 @@ void CFileLoader::StreamBrWorld(const CVector &pos, int area, bool initial)
 		pending.pop_back();
 		if(failed.count(m.name)) continue;
 		if(!models.count(m.name)){
-			if(available.empty() || models.size()>=2048) continue;
+			// The city has more than nine thousand different models, and the
+			// pool of the model infos holds them all, so keep them loaded.
+			if(available.empty() || models.size()>=8192) continue;
 			--budget;
 			int slot=LoadMapModel(m.name);
 			if(slot<0){ failed.insert(m.name); continue; }
@@ -529,6 +531,16 @@ void CFileLoader::StreamBrWorld(const CVector &pos, int area, bool initial)
 				BRLOGW("BRWORLD","failed model: %s", name.c_str());
 				if(++shown >= 8) break;
 			}
+		}
+	}
+	// The city takes a while to come in, so say how far it got from time
+	// to time: the first line alone does not tell whether it is still growing.
+	{
+		static int reportCounter = 0;
+		if(initial || (++reportCounter % 600) == 0){
+			reportCounter = 0;
+			BRLOGI("BRWORLD","progress: active=%d meshes=%d pending=%d",
+				int(active.size()),int(models.size()),int(pending.size()));
 		}
 	}
 }
