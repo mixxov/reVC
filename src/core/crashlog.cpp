@@ -36,52 +36,69 @@ namespace {
 #ifdef _WIN32
 // The name of the function a frame belongs to makes the report readable:
 // the offsets alone only tell that the game crashed somewhere in itself.
+//
+// The debug helpers are taken from dbghelp.dll at run time instead of
+// through the header: the header declares them in a way that does not
+// agree with the library on every toolchain.
 class Symbols
 {
 public:
 	Symbols()
 	{
-		if (!SymInitialize(GetCurrentProcess(), nullptr, TRUE))
-			return;
-		SymSetOptions(SYMOPT_LOAD_LINES | SYMOPT_UNDNAME);
+		m_lib = LoadLibraryA("dbghelp.dll");
+		if(!m_lib) return;
+		Initialize = (InitFn)GetProcAddress(m_lib, "SymInitializeW");
+		Cleanup = (CleanupFn)GetProcAddress(m_lib, "SymCleanup");
+		LoadModule = (LoadModuleFn)GetProcAddress(m_lib, "SymLoadModuleExW");
+		FromAddr = (FromAddrFn)GetProcAddress(m_lib, "SymFromAddrW");
+		if(!Initialize || !Cleanup || !LoadModule || !FromAddr) return;
+		if(!Initialize(GetCurrentProcess(), nullptr, TRUE)) return;
+
 		char exe[MAX_PATH] = {0};
 		GetModuleFileNameA(nullptr, exe, MAX_PATH - 1);
-		DWORD64 base = SymLoadModuleEx(nullptr, exe, nullptr, nullptr, 0, nullptr, 0);
-		if (!base) {
-			SymCleanup();
-			return;
-		}
+		DWORD64 base = LoadModule(nullptr, exe, nullptr, nullptr, 0, nullptr, 0);
+		if(!base) return;
 		// The debug information sits next to the executable.
 		char pdb[MAX_PATH] = {0};
 		strncpy(pdb, exe, MAX_PATH - 1);
 		char *dot = strrchr(pdb, '.');
-		if (dot) {
+		if(dot){
 			strcpy(dot, ".pdb");
-			SymLoadModuleEx(nullptr, nullptr, pdb, base, 0, nullptr, 0);
+			LoadModule(nullptr, nullptr, pdb, base, 0, nullptr, 0);
 		}
 		m_ready = true;
 	}
 	~Symbols()
 	{
-		if (m_ready)
-			SymCleanup();
+		if(m_ready && Cleanup)
+			Cleanup();
+		if(m_lib)
+			FreeLibrary(m_lib);
 	}
 	// The name is written into the buffer the caller owns, and the buffer
 	// has to be big enough for the symbol header as well.
 	bool Name(void *address, char *out, size_t size)
 	{
-		if (!m_ready || !address || size < sizeof(SYMBOL_INFO))
-			return false;
+		if(!m_ready || !address || size < sizeof(SYMBOL_INFO)) return false;
 		memset(out, 0, size);
 		SYMBOL_INFO *info = (SYMBOL_INFO *)out;
 		info->SizeOfStruct = sizeof(SYMBOL_INFO);
 		info->MaxNameLen = (DWORD)(size - sizeof(SYMBOL_INFO));
 		DWORD64 displacement = 0;
-		if (!SymFromAddr(GetCurrentProcess(), (DWORD64)address, &displacement, info))
+		if(!FromAddr(GetCurrentProcess(), (DWORD64)address, &displacement, info))
 			return false;
 		return true;
 	}
 private:
+	typedef BOOL (WINAPI *InitFn)(HANDLE, PCWSTR, BOOL);
+	typedef BOOL (WINAPI *CleanupFn)(void);
+	typedef DWORD64 (WINAPI *LoadModuleFn)(HANDLE, PCWSTR, PCHAR, PVOID, DWORD, PCWSTR, PVOID);
+	typedef BOOL (WINAPI *FromAddrFn)(HANDLE, DWORD64, PDWORD64, PSYMBOL_INFO);
+	HMODULE m_lib = nullptr;
+	InitFn Initialize = nullptr;
+	CleanupFn Cleanup = nullptr;
+	LoadModuleFn LoadModule = nullptr;
+	FromAddrFn FromAddr = nullptr;
 	bool m_ready = false;
 };
 #endif
