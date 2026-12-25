@@ -25,6 +25,19 @@ enum BoneTag
 	BONE_r_thigh = 51,
 	BONE_r_calf = 52,
 	BONE_r_foot = 53,
+
+	// The bones of Black Russia that the original game does not have. The
+	// animations of the cache carry them, so they need a number as well.
+	BONE_l_brow = 6,
+	BONE_r_brow = 7,
+	BONE_jaw = 8,
+	BONE_r_finger01 = 26,
+	BONE_l_finger01 = 36,
+	BONE_l_toe0 = 44,
+	BONE_r_toe0 = 54,
+	BONE_belly = 201,
+	BONE_r_breast = 301,
+	BONE_l_breast = 302,
 };
 
 int ConvertPedNode2BoneTag(int node);

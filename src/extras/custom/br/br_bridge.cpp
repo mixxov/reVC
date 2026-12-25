@@ -7,6 +7,7 @@
 #include "br_catalog.h"
 #include "br_log.h"
 #include "br_mod.h"
+#include "br_bones.h"
 #include "Vehicle.h"
 #include "VisibilityPlugins.h"
 #include "RpAnimBlend.h"
@@ -53,6 +54,9 @@ RpClump *br::LoadModAsClump(const char *name)
 	return clump;
 }
 
+// Puts the numbers of the original game on the bones of the model.
+static void ApplyBoneTags(RpClump *clump, RpHAnimHierarchy *hier);
+
 RpClump *br::LoadPedClump(const char *name)
 {
 	RpClump *rig = LoadModAsClump(name);
@@ -80,10 +84,11 @@ RpClump *br::LoadPedClump(const char *name)
 		for(int v = 0; v < RpGeometryGetNumVertices(geometry); ++v)
 			uv[v].v = 1.0f - uv[v].v;
 	}
-	// The engine looks the bones of a ped up by name ("Shead", "Smid", ...),
-	// and the names of the Black Russia models are different. Report the
-	// names that are there, so the mapping can be written down.
-	brDumpFrameNames(rig);
+	// The engine looks the bones of a ped up by the numbers of the original
+	// game, and the bones of the Black Russia models carry their own
+	// numbers. The names of the bones are known, so the numbers of the
+	// original game are put in their place.
+	ApplyBoneTags(rig, hier);
 	return rig;
 }
 
@@ -117,15 +122,22 @@ RpClump *br::LoadVehicleClump(const char *name)
 	return clump;
 }
 
-// The engine looks the bones of a ped up by name ("Shead", "Smid", ...), and
-// the names of the Black Russia models are different. Report the names that
-// are there, so the mapping can be written down.
+// The engine looks the bones of a ped up by the numbers of the original game,
+// and the bones of the Black Russia models carry their own numbers. The names
+// of the bones are known, so the numbers of the original game are put in
+// their place.
+//
+// The name of a bone is the name of the frame of the model it belongs to. The
+// frames of the model and the bones of the hierarchy are in the same order,
+// so the name of the frame of a bone is found by walking the frames and the
+// bones of the hierarchy together.
 struct FrameNameDump
 {
 	std::string names;
 };
 
-static RwFrame* CollectFrameName(RwFrame *frame, void *data)
+// The name of a frame of the model is the name of the bone it belongs to.
+static void CollectFrameName(RwFrame *frame, void *data)
 {
 	FrameNameDump *dump = (FrameNameDump *)data;
 	const char *name = GetFrameNodeName(frame);
@@ -146,6 +158,29 @@ int br::brDumpFrameNames(RpClump *clump)
 	RwFrameForAllChildren(root, CollectFrameName, &dump);
 	BRLOG("frames: %s", dump.names.c_str());
 	return (int)dump.names.size();
+}
+
+// Puts the numbers of the original game on the bones of the model. A bone
+// whose name is not known keeps the number it had, so that the bones that
+// have no counterpart do not all end up on the root.
+static void ApplyBoneTags(RpClump *clump, RpHAnimHierarchy *hier)
+{
+	if(!clump || !hier) return;
+	int mapped = 0;
+	for(int i = 0; i < hier->numNodes; i++){
+		RwFrame *frame = hier->nodeInfo[i].frame;
+		if(!frame) continue;
+		const char *name = GetFrameNodeName(frame);
+		if(!name) continue;
+		int tag = br::BoneTagFromName(name);
+		if(tag < 0) continue;
+		hier->nodeInfo[i].id = tag;
+		// The engine asks the frame of a bone for its number as well.
+		CVisibilityPlugins::SetFrameHierarchyId(frame, tag);
+		mapped++;
+	}
+	if(mapped)
+		BRLOG("bones: %d of %d got the numbers of the original game", mapped, (int)hier->numNodes);
 }
 
 // Attach the four wheel dummy frames (with the hierarchy ids SetupModelNodes /

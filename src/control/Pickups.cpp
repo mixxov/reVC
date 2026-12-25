@@ -185,8 +185,11 @@ CPickup::GiveUsAPickUpObject(CObject **ppObject, CObject **ppExtraObject, int32 
 	object = extraObject = nil;
 
 	int32 modelId = -1;
-	if (CModelInfo::GetModelInfo(m_eModelIndex)->GetModelType() == MITYPE_WEAPON) {
-		CWeaponInfo *weaponInfo = CWeaponInfo::GetWeaponInfo(((CWeaponModelInfo*)CModelInfo::GetModelInfo(m_eModelIndex))->GetWeaponInfo());
+	// The model of the pickup is not in the cache of Black Russia, so the
+	// model info of it can be missing. Then there is no second model of it.
+	CBaseModelInfo *mi = CModelInfo::GetModelInfo(m_eModelIndex);
+	if (mi != nil && mi->GetModelType() == MITYPE_WEAPON) {
+		CWeaponInfo *weaponInfo = CWeaponInfo::GetWeaponInfo(((CWeaponModelInfo*)mi)->GetWeaponInfo());
 		modelId = weaponInfo->m_nModelId;
 		if (modelId == m_eModelIndex)
 			modelId = weaponInfo->m_nModel2Id;
