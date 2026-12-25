@@ -219,6 +219,8 @@ CdStreamInitThread(void)
 #endif
 }
 
+static void InitCdStreamWithoutImages(int32 numChannels);
+
 void
 CdStreamInit(int32 numChannels)
 {
@@ -250,8 +252,22 @@ CdStreamInit(int32 numChannels)
     if((statvfs("models/gta3.img", &fsInfo)) < 0)
 #endif
 	{
-		CDTRACE("can't get filesystem info");
-		ASSERT(0);
+		// The image of the game data of Vice City is not there.
+		//
+		// With the Black Russia cache the game does not need it: the models
+		// of the city come out of the .bpc archives of the cache through a
+		// path of their own, and the data files of the cache (the placement
+		// lists, the objects, the handling) are read as ordinary files from
+		// the same folder. Only the streaming of the original game data
+		// goes through this image, and then there is nothing to stream.
+		//
+		// So the streaming subsystem is set up with no image at all instead
+		// of being torn down: the rest of the engine expects it to be
+		// there, and a game that knows only the Black Russia files never
+		// asks it for anything.
+		CDTRACE("no gta3.img: the Black Russia cache replaces the game data");
+		_gdwCdStreamFlags = O_RDONLY;
+		InitCdStreamWithoutImages(numChannels);
 		return;
 	}
 #if defined ANDROID
@@ -272,6 +288,17 @@ CdStreamInit(int32 numChannels)
 	void *pBuffer = (void *)RwMallocAlign(CDSTREAM_SECTOR_SIZE, (RwUInt32)fsInfo.f_bsize);
 	ASSERT( pBuffer != nil );
 
+	InitCdStreamWithoutImages(numChannels);
+
+	ASSERT( pBuffer != nil );
+	RwFreeAlign(pBuffer);
+}
+
+// Sets the streaming subsystem up. The images are added later, one by one,
+// as the engine asks for them; a game with no image at all is fine, the
+// subsystem is then only there to answer that there is nothing to read.
+static void InitCdStreamWithoutImages(int32 numChannels)
+{
 	gNumImages = 0;
 
 	gNumChannels = numChannels;
@@ -283,15 +310,17 @@ CdStreamInit(int32 numChannels)
 	CDDEBUG("read info %p", gpReadInfo);
 
 	CdStreamInitThread();
-
-	ASSERT( pBuffer != nil );
-	RwFreeAlign(pBuffer);
 }
 
 uint32
 GetGTA3ImgSize(void)
 {
-	ASSERT( gImgFiles[0] > 0 );
+	// Without the image of the game data of Vice City there is no size to
+	// report. The Black Russia cache replaces that data and is read as
+	// ordinary files, so the number of the sectors of the image is not used
+	// by anything then.
+	if (gNumImages == 0 || gImgFiles[0] <= 0)
+		return 0;
 	struct stat statbuf;
 
 	char path[PATH_MAX];
@@ -634,7 +663,13 @@ CdStreamAddImage(char const *path)
 	}
 
 	if ( gImgFiles[gNumImages] == -1 ) {
-		assert(false);
+		// The image is not there. With the Black Russia cache there is no
+		// image of the game data at all, and asking for one is not an
+		// error: the models of the city come out of the .bpc archives of
+		// the cache and the data files of the cache are read as ordinary
+		// files. Nothing is added, and the rest of the engine carries on.
+		CDTRACE("no image %s", path);
+		gImgFiles[gNumImages] = 0;
 		return false;
 	}
 

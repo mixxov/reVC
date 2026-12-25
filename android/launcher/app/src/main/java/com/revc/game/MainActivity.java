@@ -195,13 +195,34 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
+    // The game needs the Black Russia cache and nothing else. The models of
+    // the city come out of the .bpc archives in the mesh folder, the
+    // textures out of the ones in the textures folder, and the data files
+    // (the placement lists, the objects, the handling) are ordinary files
+    // in the data folder.
+    //
+    // The game data of Vice City is not needed and is not asked for: the
+    // cache replaces it.
     private boolean hasGameFiles() {
-        File data = childIgnoringCase(gameRoot, "data");
-        File models = childIgnoringCase(gameRoot, "models");
-        File dat = childIgnoringCase(data, "gta_vc.dat");
-        File img = childIgnoringCase(models, "gta3.img");
-        return dat != null && dat.isFile() && dat.length() > 0 &&
-                img != null && img.isFile() && img.length() > 0;
+        return hasBrArchive("mesh") || hasBrArchive("textures") || hasBrArchive("audio");
+    }
+
+    // Looks for an archive of the cache in the given folder. The name of the
+    // archives of the city starts with br_, the common one is called
+    // common.zip.
+    private boolean hasBrArchive(String folder) {
+        File dir = childIgnoringCase(gameRoot, folder);
+        if (dir == null) return false;
+        File[] files = dir.listFiles();
+        if (files == null) return false;
+        for (File file : files) {
+            String name = file.getName().toLowerCase();
+            if (!file.isFile()) continue;
+            if (name.endsWith(".bpc")) return true;
+            if (name.startsWith("br_") && name.endsWith(".zip")) return true;
+            if (name.equals("common.zip")) return true;
+        }
+        return false;
     }
 
     @Nullable
