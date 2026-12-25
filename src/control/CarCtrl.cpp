@@ -895,7 +895,14 @@ CCarCtrl::ChooseGangCarModel(int32 gang)
 void
 CCarCtrl::AddToCarArray(int32 id, int32 vehclass)
 {
-	assert(TotalNumOfCarsOfRating[vehclass] < MAX_CAR_MODELS_IN_ARRAY);
+	// The pool is sized for the biggest class in the .ide file. With
+	// BR_NO_ASSERT_DIALOG an assert would only print a line and let the
+	// write past the end of the array happen, so refuse the entry here.
+	if(vehclass < 0 || vehclass >= TOTAL_CUSTOM_CLASSES ||
+	   TotalNumOfCarsOfRating[vehclass] >= MAX_CAR_MODELS_IN_ARRAY){
+		BRLOGW("BRWORLD", "AddToCarArray: no room for model %d (class %d)", id, vehclass);
+		return;
+	}
 	CarArrays[vehclass][TotalNumOfCarsOfRating[vehclass]++] = id;
 }
 

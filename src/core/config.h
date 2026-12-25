@@ -1,6 +1,11 @@
 #ifndef __GTA_CONFIG_H__
 #define __GTA_CONFIG_H__
 
+// br_config.h defines BR_ASSETS, which sizes the model pools below. It has
+// to be included here rather than relying on the include order of every
+// translation unit: config.h is included directly by a few headers.
+#include "br_config.h"
+
 // disables (most) stuff that wasn't in original gta-vc.exe
 #ifdef __MWERKS__
 #define VANILLA_DEFINES
@@ -19,12 +24,26 @@ enum Config {
 	EXTRADIRSIZE = 256,
 	CUTSCENEDIRSIZE = 512,
 
+#ifdef BR_ASSETS
+	// Black Russia ships far more content than the vanilla game:
+	// vehicles.ide has 440 cars, peds.ide has 627 peds and weapons.ide has
+	// 50 weapons. The vanilla pools are exhausted after ~110 vehicles, and
+	// CModelInfo::Add*Model then returns nil, which leaves a hole in the
+	// model info array and crashes the engine on the first NULL lookup.
+	SIMPLEMODELSIZE = 6144,
+	TIMEMODELSIZE = 385,
+	CLUMPMODELSIZE = 5,
+	WEAPONMODELSIZE = 64,
+	PEDMODELSIZE = 768,
+	VEHICLEMODELSIZE = 512,
+#else
 	SIMPLEMODELSIZE = 3885,
 	TIMEMODELSIZE = 385,
 	CLUMPMODELSIZE = 5,
 	WEAPONMODELSIZE = 37,
 	PEDMODELSIZE = 130,
 	VEHICLEMODELSIZE = 110,
+#endif
 	TWODFXSIZE = 1210,
 #if defined ANDROID
 	MAXVEHICLESLOADED = 70,

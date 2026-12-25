@@ -124,6 +124,10 @@ typedef ptrdiff_t ssize_t;
 #define nil NULL
 #endif
 
+// br_config.h must come first: config.h sizes the model pools depending on
+// BR_ASSETS, and that switch is defined in br_config.h.
+#include "br_config.h"
+
 #include "config.h"
 
 #include <rphanim.h>
@@ -326,8 +330,8 @@ extern int strncasecmp(const char *str1, const char *str2, size_t len);
 // координат. Поэтому выключать BR только по "#ifdef ANDROID" нельзя —
 // на PC нужен тот же мир, но с исходной сеткой 80x80.
 //
-// Подробности и список макросов — в br_config.h.
-#include "br_config.h"
+// Подробности и список макросов — в br_config.h (уже включён выше,
+// перед config.h, которому нужен BR_ASSETS).
 
 extern wchar *AllocUnicode(const char*src);
 

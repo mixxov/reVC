@@ -147,6 +147,9 @@ CPedType::FindPedType(char *type)
 	if(strcmp(type, "CRIMINAL") == 0) return PEDTYPE_CRIMINAL;
 	if(strcmp(type, "SPECIAL") == 0) return PEDTYPE_SPECIAL;
 	if(strcmp(type, "PROSTITUTE") == 0) return PEDTYPE_PROSTITUTE;
+	// Black Russia's peds.ide uses "MEDIC", which the vanilla game does not
+	// know. It has no dedicated ped type, so it becomes an emergency ped.
+	if(strcmp(type, "MEDIC") == 0) return PEDTYPE_EMERGENCY;
 	Error("Unknown ped type, Pedtype.cpp");
 	return NUM_PEDTYPES;
 }

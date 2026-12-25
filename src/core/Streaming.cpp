@@ -761,6 +761,14 @@ CStreaming::RequestModel(int32 id, int32 flags)
 {
 	CSimpleModelInfo *mi;
 
+	// A model id that has no model info behind it (the .ide file did not
+	// contain it, or the model pool ran out) must not be dereferenced:
+	// mi->GetTxdSlot() would read through a NULL pointer.
+	if(id < 0 || id >= MODELINFOSIZE || !CModelInfo::GetModelInfo(id)){
+		BRLOGW("BRWORLD", "RequestModel: unknown model id %d", id);
+		return;
+	}
+
 	if(ms_aInfoForModel[id].m_loadState == STREAMSTATE_INQUEUE){
 		// updgrade to priority
 		if(flags & STREAMFLAGS_PRIORITY && !ms_aInfoForModel[id].IsPriority()){

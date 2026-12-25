@@ -179,6 +179,8 @@ CDarkel::Init()
 uint16
 CDarkel::QueryModelsKilledByPlayer(int32 modelId)
 {
+	if(modelId < 0 || modelId >= NUM_DEFAULT_MODELS)
+		return 0;
 	return RegisteredKills[modelId];
 }
 
@@ -210,7 +212,12 @@ CDarkel::RegisterCarBlownUpByPlayer(CVehicle *vehicle)
 			DMAudio.PlayFrontEndSound(SOUND_RAMPAGE_CAR_BLOWN, 0);
 		}
 	}
-	RegisteredKills[vehicle->GetModelIndex()]++;
+	{
+		// Black Russia's model ids go far past NUM_DEFAULT_MODELS.
+		int32 model = vehicle->GetModelIndex();
+		if(model >= 0 && model < NUM_DEFAULT_MODELS)
+			RegisteredKills[model]++;
+	}
 	switch (vehicle->GetVehicleAppearance()) {
 	case VEHICLE_APPEARANCE_CAR:
 	case VEHICLE_APPEARANCE_BIKE:
@@ -249,8 +256,17 @@ CDarkel::RegisterKillByPlayer(CPed *victim, eWeaponType weapon, bool headshot)
 		}
 	}
 	CStats::PeopleKilledByPlayer++;
-	RegisteredKills[victim->GetModelIndex()]++;
-	CStats::PedsKilledOfThisType[victim->bChrisCriminal ? PEDTYPE_CRIMINAL : victim->m_nPedType]++;
+	{
+		int32 model = victim->GetModelIndex();
+		if(model >= 0 && model < NUM_DEFAULT_MODELS)
+			RegisteredKills[model]++;
+	}
+	{
+		// The ped type comes from a .ide file and may be out of range.
+		int pedType = victim->bChrisCriminal ? PEDTYPE_CRIMINAL : (int)victim->m_nPedType;
+		if (pedType >= 0 && pedType < NUM_PEDTYPES)
+			CStats::PedsKilledOfThisType[pedType]++;
+	}
 	if (headshot)
 		CStats::HeadsPopped++;
 	CStats::KillsSinceLastCheckpoint++;

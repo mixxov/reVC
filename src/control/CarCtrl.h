@@ -1,5 +1,6 @@
 #ifndef __GTA_CARCTRL_H__
 #define __GTA_CARCTRL_H__
+#include "br_config.h"
 #include "PathFind.h"
 #include "Boat.h"
 #include "Vehicle.h"
@@ -14,7 +15,14 @@ class CAutomobile;
 
 enum{
 	MAX_CARS_TO_KEEP = 2,
+#ifdef BR_ASSETS
+	// Black Russia's vehicles.ide lists 440 cars, 242 of them in the
+	// "normal" class alone. The vanilla limit of 25 makes AddToCarArray
+	// write far past the end of CarArrays/CarFreqArrays/LoadedCarsArray.
+	MAX_CAR_MODELS_IN_ARRAY = 512,
+#else
 	MAX_CAR_MODELS_IN_ARRAY = 25,
+#endif
 };
 
 #ifdef FIX_BUGS
