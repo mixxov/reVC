@@ -3,6 +3,7 @@
 #if BR_ASSETS
 #include "br_bridge.h"
 #include "br_catalog.h"
+#include "br_fs.h"
 #include <algorithm>
 #include <unordered_map>
 #include <set>
@@ -331,6 +332,34 @@ void CFileLoader::LoadBrWorld()
 {
 	if(!br::GetCatalog().Find("Arz_terN_185.mod")) return;
 	std::set<std::string> files;
+
+	// The manifests list only part of the placement files: the Black Russia
+	// cache ships 51 .ipl files, but data/config.dat names 26 of them and
+	// data/GTA_VC.DAT 20 more. The city maps (Level_Arzamas_*, Level_Nizhe-
+	// gorodsk, ...) live both in the cache root and in data/maps/level_town/
+	// and are not referenced by any manifest at all, so the city would be
+	// missing its own geometry. Walk the cache instead and take every
+	// placement file that is there.
+	{
+		std::vector<std::string> dirFiles, subDirs;
+		std::vector<std::string> queue;
+		queue.push_back(CFileMgr::GetRootDirName());
+		while(!queue.empty()){
+			std::string dir = queue.back();
+			queue.pop_back();
+			dirFiles.clear(); subDirs.clear();
+			if(!br::ListDirectory(dir, dirFiles, subDirs)) continue;
+			for(const auto &f : dirFiles){
+				if(f.size() > 4 && !strcasecmp(f.c_str() + f.size() - 4, ".ipl"))
+					files.insert(dir + "/" + f);
+			}
+			for(const auto &d : subDirs)
+				queue.push_back(dir + "/" + d);
+		}
+	}
+
+	// Keep the manifest entries as well: they may point at files that are
+	// stored outside the cache directory.
 	for(const char *manifest : {"data/config.dat", "data/GTA_VC.DAT"}){
 		int fd = CFileMgr::OpenFile(manifest,"r");
 		if(fd <= 0) continue;
@@ -338,14 +367,39 @@ void CFileLoader::LoadBrWorld()
 			char path[256];
 			if(sscanf(line,"IPL %255s",path)!=1) continue;
 			for(char *p=path; *p; ++p) *p = *p=='\\' ? '/' : tolower((unsigned char)*p);
-			files.insert(path);
+			// The manifest paths are relative to the storage root.
+			std::string full = CFileMgr::GetRootDirName();
+			full += path;
+			files.insert(full);
 		}
 		CFileMgr::CloseFile(fd);
 	}
 	int count=0, opened=0;
+	// The same placement file is shipped twice: once in the cache root and
+	// once in data/maps/level_town/. Loading both would place every object
+	// of the city twice, so identical files are only taken once.
+	std::set<uint64_t> seenFiles;
 	for(const auto &file : files){
 		int fd = CFileMgr::OpenFile(file.c_str(),"r");
 		if(fd<=0){ BRLOGW("BRWORLD","missing %s",file.c_str()); continue; }
+		uint64_t hash = 1469598103934665603ULL;
+		{
+			char chunk[4096];
+			for(;;){
+				size_t n = CFileMgr::Read(fd, chunk, sizeof(chunk));
+				if(n == 0) break;
+				for(size_t i = 0; i < n; i++){
+					hash ^= (uint8_t)chunk[i];
+					hash *= 1099511628211ULL;
+				}
+			}
+		}
+		CFileMgr::Seek(fd, 0, SEEK_SET);
+		if(!seenFiles.insert(hash).second){
+			// Same file under a different name.
+			CFileMgr::CloseFile(fd);
+			continue;
+		}
 		++opened;
 		bool inst=false;
 		while(char *line=LoadLine(fd)){
@@ -1082,7 +1136,17 @@ CFileLoader::LoadObject(const char *line)
 		break;
 	}
 
-	mi = CModelInfo::AddSimpleModel(id);
+	// The same model is described in more than one .ide file, so the id is
+	// already taken by the time the second file is read. Allocating a new
+	// entry for it would eat the model pool (the Black Russia .ide files
+	// hold 18k rows) and the city would end up empty, so reuse the model
+	// that is already there.
+	CBaseModelInfo *existing = CModelInfo::GetModelInfo(id);
+	CSimpleModelInfo *mi;
+	if(existing && existing->GetModelType() == MITYPE_SIMPLE)
+		mi = static_cast<CSimpleModelInfo*>(existing);
+	else
+		mi = CModelInfo::AddSimpleModel(id);
 	if(!mi) return -1;
 	mi->SetModelName(model);
 	mi->SetNumAtomics(numObjs);
@@ -1133,7 +1197,12 @@ CFileLoader::LoadTimeObject(const char *line)
 		break;
 	}
 
-	mi = CModelInfo::AddTimeModel(id);
+	CBaseModelInfo *existing = CModelInfo::GetModelInfo(id);
+	CTimeModelInfo *mi;
+	if(existing && existing->GetModelType() == MITYPE_TIME)
+		mi = static_cast<CTimeModelInfo*>(existing);
+	else
+		mi = CModelInfo::AddTimeModel(id);
 	if(!mi) return -1;
 	mi->SetModelName(model);
 	mi->SetNumAtomics(numObjs);
@@ -1161,7 +1230,12 @@ CFileLoader::LoadWeaponObject(const char *line)
 	if(sscanf(line, "%d %23s %23s %15s %d %f", &id, model, txd, animFile, &numObjs, &dist) != 6)
 		return -1;
 
-	mi = CModelInfo::AddWeaponModel(id);
+	CBaseModelInfo *existing = CModelInfo::GetModelInfo(id);
+	CWeaponModelInfo *mi;
+	if(existing && existing->GetModelType() == MITYPE_WEAPON)
+		mi = static_cast<CWeaponModelInfo*>(existing);
+	else
+		mi = CModelInfo::AddWeaponModel(id);
 	if(!mi)
 		return -1;
 	mi->SetModelName(model);
@@ -1212,7 +1286,12 @@ CFileLoader::LoadVehicleObject(const char *line)
 	if(strcmp(type, "car") && strcmp(type, "bike") && strcmp(type, "boat") &&
 	   strcmp(type, "train") && strcmp(type, "heli") && strcmp(type, "plane"))
 		return;
-	mi = CModelInfo::AddVehicleModel(id);
+	CBaseModelInfo *existing = CModelInfo::GetModelInfo(id);
+	CVehicleModelInfo *mi;
+	if(existing && existing->GetModelType() == MITYPE_VEHICLE)
+		mi = static_cast<CVehicleModelInfo*>(existing);
+	else
+		mi = CModelInfo::AddVehicleModel(id);
 	if(!mi)
 		return;
 	mi->SetModelName(model);
@@ -1299,7 +1378,12 @@ CFileLoader::LoadPedObject(const char *line)
 		return;
 	carsCanDrive = mask;
 
-	mi = CModelInfo::AddPedModel(id);
+	CBaseModelInfo *existing = CModelInfo::GetModelInfo(id);
+	CPedModelInfo *mi;
+	if(existing && existing->GetModelType() == MITYPE_PED)
+		mi = static_cast<CPedModelInfo*>(existing);
+	else
+		mi = CModelInfo::AddPedModel(id);
 	if(!mi)
 		return;
 	mi->SetModelName(model);
