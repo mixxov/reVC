@@ -19,6 +19,9 @@ RpClump *LoadVehicleClump(const char *name);
 RpClump *LoadAnimationRig(const char *name);
 void DestroyAnimationRig(RpClump *rig);
 
+// Writes the names of the bones of the model to the log.
+int brDumpFrameNames(RpClump *clump);
+
 // Отладочная загрузка в CGame::InitialiseOnceAfterRW (лежит за #ifdef BR_DEBUG_LOAD).
 void DebugLoadFirstModel();
 

@@ -83,10 +83,7 @@ RpClump *br::LoadPedClump(const char *name)
 	// The engine looks the bones of a ped up by name ("Shead", "Smid", ...),
 	// and the names of the Black Russia models are different. Report the
 	// names that are there, so the mapping can be written down.
-	{
-		extern int brDumpFrameNames(RpClump *clump);
-		brDumpFrameNames(rig);
-	}
+	brDumpFrameNames(rig);
 	return rig;
 }
 
@@ -140,7 +137,7 @@ static RwFrame* CollectFrameName(RwFrame *frame, void *data)
 	return nil;
 }
 
-int brDumpFrameNames(RpClump *clump)
+int br::brDumpFrameNames(RpClump *clump)
 {
 	if(!clump) return 0;
 	RwFrame *root = RpClumpGetFrame(clump);
