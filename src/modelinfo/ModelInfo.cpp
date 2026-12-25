@@ -83,6 +83,29 @@ CModelInfo::Initialise(void)
 
 	m = AddSimpleModel(MI_BODYPARTB);
 	m->SetColModel(&CTempColModels::ms_colModelBodyPart2);
+
+	// The pickup models are not in the cache of Black Russia, so they have
+	// no model info of their own. The game still puts them in the world,
+	// and everything that asks an entity for its bounds reads the collision
+	// model of it, so they get the small box of a weapon.
+	{
+		static const int pickupIds[] = {
+			MI_PICKUP_ADRENALINE, MI_PICKUP_BODYARMOUR, MI_PICKUP_INFO,
+			MI_PICKUP_HEALTH, MI_PICKUP_BONUS, MI_PICKUP_BRIBE,
+			MI_PICKUP_KILLFRENZY, MI_PICKUP_CAMERA, MI_PICKUP_REVENUE,
+			MI_PICKUP_SAVEGAME, MI_PICKUP_PROPERTY, MI_PICKUP_PROPERTY_FORSALE,
+			MI_PICKUP_CLOTHES
+		};
+		for(unsigned i = 0; i < sizeof(pickupIds) / sizeof(pickupIds[0]); i++){
+			CSimpleModelInfo *pm = AddSimpleModel(pickupIds[i]);
+			if(pm == nil)
+				continue;
+			pm->SetColModel(&CTempColModels::ms_colModelWeapon);
+			pm->SetTexDictionary("generic");
+			pm->SetNumAtomics(1);
+			pm->m_lodDistances[0] = 80.0f;
+		}
+	}
 	m->SetTexDictionary("generic");
 	m->SetNumAtomics(1);
 	m->m_lodDistances[0] = 80.0f;

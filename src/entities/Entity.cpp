@@ -207,6 +207,14 @@ CEntity::GetBoundRect(void)
 	CVector v;
 	CColModel *col = CModelInfo::GetColModel(m_modelIndex);
 
+	// A model of Black Russia does not always come with a collision model,
+	// and the pickup models are not in the cache at all. Without a box the
+	// entity has no bounds, so the point of it is used as the box.
+	if(col == nil){
+		rect.ContainPoint(GetPosition());
+		return rect;
+	}
+
 	rect.ContainPoint(GetMatrix() * col->boundingBox.min);
 	rect.ContainPoint(GetMatrix() * col->boundingBox.max);
 
@@ -224,27 +232,45 @@ CEntity::GetBoundRect(void)
 CVector
 CEntity::GetBoundCentre(void)
 {
-	return GetMatrix() * CModelInfo::GetColModel(m_modelIndex)->boundingSphere.center;
+	CColModel *col = CModelInfo::GetColModel(m_modelIndex);
+	// Without a collision model the entity is at its own centre.
+	if(col == nil)
+		return GetPosition();
+	return GetMatrix() * col->boundingSphere.center;
 }
 
 #ifdef GTA_PS2
 void
 CEntity::GetBoundCentre(CVuVector &out)
 {
-	TransformPoint(out, GetMatrix(), CModelInfo::GetColModel(m_modelIndex)->boundingSphere.center);
+	CColModel *col = CModelInfo::GetColModel(m_modelIndex);
+	if(col == nil){
+		out = GetPosition();
+		return;
+	}
+	TransformPoint(out, GetMatrix(), col->boundingSphere.center);
 }
 #else
 void
 CEntity::GetBoundCentre(CVector &out)
 {
-	out = GetMatrix() * CModelInfo::GetColModel(m_modelIndex)->boundingSphere.center;
+	CColModel *col = CModelInfo::GetColModel(m_modelIndex);
+	if(col == nil){
+		out = GetPosition();
+		return;
+	}
+	out = GetMatrix() * col->boundingSphere.center;
 }
 #endif
 
 float
 CEntity::GetBoundRadius(void)
 {
-	return CModelInfo::GetColModel(m_modelIndex)->boundingSphere.radius;
+	CColModel *col = CModelInfo::GetColModel(m_modelIndex);
+	// Without a collision model the entity has no size of its own.
+	if(col == nil)
+		return 0.0f;
+	return col->boundingSphere.radius;
 }
 
 void
