@@ -399,7 +399,9 @@ CPed::SetAttack(CEntity *victim)
 			if (bCrouchWhenShooting && bIsDucking && curWeapon->IsFlagSet(WEAPONFLAG_CROUCHFIRE)) {
 				CAnimBlendAssociation* curMoveAssoc = RpAnimBlendClumpGetAssociation(GetClump(), GetCrouchFireAnim(curWeapon));
 				if (curMoveAssoc) {
-					if (strcmp(CAnimManager::GetAnimAssociation(curWeapon->m_AnimToPlay, GetCrouchFireAnim(curWeapon))->hierarchy->name, curMoveAssoc->hierarchy->name) != 0) {
+					CAnimBlendAssociation *fireAssoc = CAnimManager::GetAnimAssociation(curWeapon->m_AnimToPlay, GetCrouchFireAnim(curWeapon));
+					if (fireAssoc && fireAssoc->hierarchy && curMoveAssoc->hierarchy &&
+					    strcmp(fireAssoc->hierarchy->name, curMoveAssoc->hierarchy->name) != 0) {
 						delete curMoveAssoc;
 					}
 				}
@@ -425,13 +427,17 @@ CPed::SetAttack(CEntity *victim)
 
 				CAnimBlendAssociation* curFireAssoc = RpAnimBlendClumpGetAssociation(GetClump(), fireAnim);
 				if (curFireAssoc) {
-					if (strcmp(CAnimManager::GetAnimAssociation(curWeapon->m_AnimToPlay, fireAnim)->hierarchy->name, curFireAssoc->hierarchy->name) != 0) {
+					CAnimBlendAssociation *fireAssoc = CAnimManager::GetAnimAssociation(curWeapon->m_AnimToPlay, fireAnim);
+					if (fireAssoc && fireAssoc->hierarchy && curFireAssoc->hierarchy &&
+					    strcmp(fireAssoc->hierarchy->name, curFireAssoc->hierarchy->name) != 0) {
 						delete curFireAssoc;
 					}
 				}
 				animAssoc = CAnimManager::BlendAnimation(GetClump(), curWeapon->m_AnimToPlay, fireAnim, animDelta);
 			}
 
+			if (animAssoc == nil)
+				return;
 			animAssoc->SetRun();
 			if (animAssoc->currentTime == animAssoc->hierarchy->totalLength)
 				animAssoc->SetCurrentTime(0.0f);

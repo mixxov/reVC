@@ -4876,155 +4876,64 @@ CPed::SetAnimOffsetForEnterOrExitVehicle(void)
 	int bikevBlock = CAnimManager::GetAnimationBlockIndex("bikev");
 	int bikehBlock = CAnimManager::GetAnimationBlockIndex("bikeh");
 	int bikedBlock = CAnimManager::GetAnimationBlockIndex("biked");
-	CStreaming::RequestAnim(vanBlock, STREAMFLAGS_DEPENDENCY);
-	CStreaming::RequestAnim(bikesBlock, STREAMFLAGS_DEPENDENCY);
-	CStreaming::RequestAnim(bikevBlock, STREAMFLAGS_DEPENDENCY);
-	CStreaming::RequestAnim(bikehBlock, STREAMFLAGS_DEPENDENCY);
-	CStreaming::RequestAnim(bikedBlock, STREAMFLAGS_DEPENDENCY);
+	// A block index is -1 when the block does not exist. Black Russia ships
+	// no GTA3 animation archives, so most of them are missing: requesting or
+	// referencing them would use a negative index as an array offset.
+	const int blocks[5] = { vanBlock, bikesBlock, bikevBlock, bikehBlock, bikedBlock };
+	for(int i = 0; i < 5; i++){
+		if(blocks[i] < 0)
+			continue;
+		CStreaming::RequestAnim(blocks[i], STREAMFLAGS_DEPENDENCY);
+	}
 	CStreaming::LoadAllRequestedModels(false);
-	CAnimManager::AddAnimBlockRef(vanBlock);
-	CAnimManager::AddAnimBlockRef(bikesBlock);
-	CAnimManager::AddAnimBlockRef(bikevBlock);
-	CAnimManager::AddAnimBlockRef(bikehBlock);
-	CAnimManager::AddAnimBlockRef(bikedBlock);
-
-	CAnimBlendHierarchy *enterAssoc = CAnimManager::GetAnimAssociation(ASSOCGRP_STD, ANIM_STD_JACKEDCAR_LHS)->hierarchy;
-	CAnimBlendSequence *seq = enterAssoc->sequences;
-	CAnimManager::UncompressAnimation(enterAssoc);
-	if (seq->numFrames > 0) {
-		if (!seq->HasTranslation())
-			vecPedDraggedOutCarAnimOffset = CVector(0.0f, 0.0f, 0.0f);
-		else {
-			KeyFrameTrans *lastFrame = (KeyFrameTrans*)seq->GetKeyFrame(seq->numFrames - 1);
-			vecPedDraggedOutCarAnimOffset = lastFrame->translation;
-		}
+	for(int i = 0; i < 5; i++){
+		if(blocks[i] < 0)
+			continue;
+		CAnimManager::AddAnimBlockRef(blocks[i]);
 	}
 
-	enterAssoc = CAnimManager::GetAnimAssociation(ASSOCGRP_STD, ANIM_STD_CAR_GET_IN_LHS)->hierarchy;
-	seq = enterAssoc->sequences;
-	CAnimManager::UncompressAnimation(enterAssoc);
-	if (seq->numFrames > 0) {
-		if (!seq->HasTranslation())
-			vecPedCarDoorAnimOffset = CVector(0.0f, 0.0f, 0.0f);
-		else {
-			KeyFrameTrans *lastFrame = (KeyFrameTrans*)seq->GetKeyFrame(seq->numFrames - 1);
-			vecPedCarDoorAnimOffset = lastFrame->translation;
-		}
-	}
+	// Reads the last key frame of an animation and uses its translation as
+	// the offset of the ped relative to the vehicle. The association may be
+	// missing altogether, in which case the offset stays at zero.
+#define SET_ANIM_OFFSET(group, animId, target)					\
+	do {									\
+		CAnimBlendAssociation *assoc = CAnimManager::GetAnimAssociation(group, animId);	\
+		if(assoc == nil || assoc->hierarchy == nil)				\
+			break;							\
+		CAnimBlendHierarchy *enterAssoc = assoc->hierarchy;		\
+		CAnimBlendSequence *seq = enterAssoc->sequences;			\
+		if(seq == nil)							\
+			break;							\
+		CAnimManager::UncompressAnimation(enterAssoc);			\
+		if (seq->numFrames > 0) {					\
+			if (!seq->HasTranslation())				\
+				target = CVector(0.0f, 0.0f, 0.0f);		\
+			else {							\
+				KeyFrameTrans *lastFrame = (KeyFrameTrans*)seq->GetKeyFrame(seq->numFrames - 1);	\
+				target = lastFrame->translation;			\
+			}							\
+		}								\
+	} while (0)
 
-	enterAssoc = CAnimManager::GetAnimAssociation(ASSOCGRP_STD, ANIM_STD_CAR_GET_IN_LO_LHS)->hierarchy;
-	seq = enterAssoc->sequences;
-	CAnimManager::UncompressAnimation(enterAssoc);
-	if (seq->numFrames > 0) {
-		if (!seq->HasTranslation())
-			vecPedCarDoorLoAnimOffset = CVector(0.0f, 0.0f, 0.0f);
-		else {
-			KeyFrameTrans *lastFrame = (KeyFrameTrans*)seq->GetKeyFrame(seq->numFrames - 1);
-			vecPedCarDoorLoAnimOffset = lastFrame->translation;
-		}
-	}
+	SET_ANIM_OFFSET(ASSOCGRP_STD, ANIM_STD_JACKEDCAR_LHS, vecPedDraggedOutCarAnimOffset);
+	SET_ANIM_OFFSET(ASSOCGRP_STD, ANIM_STD_CAR_GET_IN_LHS, vecPedCarDoorAnimOffset);
+	SET_ANIM_OFFSET(ASSOCGRP_STD, ANIM_STD_CAR_GET_IN_LO_LHS, vecPedCarDoorLoAnimOffset);
+	SET_ANIM_OFFSET(ASSOCGRP_STD, ANIM_STD_QUICKJACKED, vecPedQuickDraggedOutCarAnimOffset);
+	SET_ANIM_OFFSET(ASSOCGRP_VAN, ANIM_STD_VAN_GET_IN_REAR_LHS, vecPedVanRearDoorAnimOffset);
+	SET_ANIM_OFFSET(ASSOCGRP_STD, ANIM_STD_TRAIN_GETOUT, vecPedTrainDoorAnimOffset);
+	SET_ANIM_OFFSET(ASSOCGRP_BIKE_STANDARD, ANIM_BIKE_JUMPON_LHS, vecPedStdBikeJumpRhsAnimOffset);
+	SET_ANIM_OFFSET(ASSOCGRP_BIKE_VESPA, ANIM_BIKE_JUMPON_LHS, vecPedVespaBikeJumpRhsAnimOffset);
+	SET_ANIM_OFFSET(ASSOCGRP_BIKE_HARLEY, ANIM_BIKE_JUMPON_LHS, vecPedHarleyBikeJumpRhsAnimOffset);
+	SET_ANIM_OFFSET(ASSOCGRP_BIKE_DIRT, ANIM_BIKE_JUMPON_LHS, vecPedDirtBikeJumpRhsAnimOffset);
+	SET_ANIM_OFFSET(ASSOCGRP_BIKE_HARLEY, ANIM_BIKE_KICK, vecPedBikeKickAnimOffset);
 
-	enterAssoc = CAnimManager::GetAnimAssociation(ASSOCGRP_STD, ANIM_STD_QUICKJACKED)->hierarchy;
-	seq = enterAssoc->sequences;
-	CAnimManager::UncompressAnimation(enterAssoc);
-	if (seq->numFrames > 0) {
-		if (!seq->HasTranslation())
-			vecPedQuickDraggedOutCarAnimOffset = CVector(0.0f, 0.0f, 0.0f);
-		else {
-			KeyFrameTrans *lastFrame = (KeyFrameTrans*)seq->GetKeyFrame(seq->numFrames - 1);
-			vecPedQuickDraggedOutCarAnimOffset = lastFrame->translation;
-		}
-	}
+#undef SET_ANIM_OFFSET
 
-	enterAssoc = CAnimManager::GetAnimAssociation(ASSOCGRP_VAN, ANIM_STD_VAN_GET_IN_REAR_LHS)->hierarchy;
-	seq = enterAssoc->sequences;
-	CAnimManager::UncompressAnimation(enterAssoc);
-	if (seq->numFrames > 0) {
-		if (!seq->HasTranslation())
-			vecPedVanRearDoorAnimOffset = CVector(0.0f, 0.0f, 0.0f);
-		else {
-			KeyFrameTrans *lastFrame = (KeyFrameTrans*)seq->GetKeyFrame(seq->numFrames - 1);
-			vecPedVanRearDoorAnimOffset = lastFrame->translation;
-		}
+	for(int i = 0; i < 5; i++){
+		if(blocks[i] < 0)
+			continue;
+		CAnimManager::RemoveAnimBlockRef(blocks[i]);
 	}
-
-	enterAssoc = CAnimManager::GetAnimAssociation(ASSOCGRP_STD, ANIM_STD_TRAIN_GETOUT)->hierarchy;
-	seq = enterAssoc->sequences;
-	CAnimManager::UncompressAnimation(enterAssoc);
-	if (seq->numFrames > 0) {
-		if (!seq->HasTranslation())
-			vecPedTrainDoorAnimOffset = CVector(0.0f, 0.0f, 0.0f);
-		else {
-			KeyFrameTrans *lastFrame = (KeyFrameTrans*)seq->GetKeyFrame(seq->numFrames - 1);
-			vecPedTrainDoorAnimOffset = lastFrame->translation;
-		}
-	}
-
-	enterAssoc = CAnimManager::GetAnimAssociation(ASSOCGRP_BIKE_STANDARD, ANIM_BIKE_JUMPON_LHS)->hierarchy;
-	seq = enterAssoc->sequences;
-	CAnimManager::UncompressAnimation(enterAssoc);
-	if (seq->numFrames > 0) {
-		if (!seq->HasTranslation())
-			vecPedStdBikeJumpRhsAnimOffset = CVector(0.0f, 0.0f, 0.0f);
-		else {
-			KeyFrameTrans* lastFrame = (KeyFrameTrans*)seq->GetKeyFrame(seq->numFrames - 1);
-			vecPedStdBikeJumpRhsAnimOffset = lastFrame->translation;
-		}
-	}
-
-	enterAssoc = CAnimManager::GetAnimAssociation(ASSOCGRP_BIKE_VESPA, ANIM_BIKE_JUMPON_LHS)->hierarchy;
-	seq = enterAssoc->sequences;
-	CAnimManager::UncompressAnimation(enterAssoc);
-	if (seq->numFrames > 0) {
-		if (!seq->HasTranslation())
-			vecPedVespaBikeJumpRhsAnimOffset = CVector(0.0f, 0.0f, 0.0f);
-		else {
-			KeyFrameTrans* lastFrame = (KeyFrameTrans*)seq->GetKeyFrame(seq->numFrames - 1);
-			vecPedVespaBikeJumpRhsAnimOffset = lastFrame->translation;
-		}
-	}
-
-	enterAssoc = CAnimManager::GetAnimAssociation(ASSOCGRP_BIKE_HARLEY, ANIM_BIKE_JUMPON_LHS)->hierarchy;
-	seq = enterAssoc->sequences;
-	CAnimManager::UncompressAnimation(enterAssoc);
-	if (seq->numFrames > 0) {
-		if (!seq->HasTranslation())
-			vecPedHarleyBikeJumpRhsAnimOffset = CVector(0.0f, 0.0f, 0.0f);
-		else {
-			KeyFrameTrans* lastFrame = (KeyFrameTrans*)seq->GetKeyFrame(seq->numFrames - 1);
-			vecPedHarleyBikeJumpRhsAnimOffset = lastFrame->translation;
-		}
-	}
-
-	enterAssoc = CAnimManager::GetAnimAssociation(ASSOCGRP_BIKE_DIRT, ANIM_BIKE_JUMPON_LHS)->hierarchy;
-	seq = enterAssoc->sequences;
-	CAnimManager::UncompressAnimation(enterAssoc);
-	if (seq->numFrames > 0) {
-		if (!seq->HasTranslation())
-			vecPedDirtBikeJumpRhsAnimOffset = CVector(0.0f, 0.0f, 0.0f);
-		else {
-			KeyFrameTrans* lastFrame = (KeyFrameTrans*)seq->GetKeyFrame(seq->numFrames - 1);
-			vecPedDirtBikeJumpRhsAnimOffset = lastFrame->translation;
-		}
-	}
-
-	enterAssoc = CAnimManager::GetAnimAssociation(ASSOCGRP_BIKE_HARLEY, ANIM_BIKE_KICK)->hierarchy;
-	seq = enterAssoc->sequences;
-	CAnimManager::UncompressAnimation(enterAssoc);
-	if (seq->numFrames > 0) {
-		if (!seq->HasTranslation())
-			vecPedBikeKickAnimOffset = CVector(0.0f, 0.0f, 0.0f);
-		else {
-			KeyFrameTrans* lastFrame = (KeyFrameTrans*)seq->GetKeyFrame(seq->numFrames - 1);
-			vecPedBikeKickAnimOffset = lastFrame->translation;
-		}
-	}
-
-	CAnimManager::RemoveAnimBlockRef(vanBlock);
-	CAnimManager::RemoveAnimBlockRef(bikesBlock);
-	CAnimManager::RemoveAnimBlockRef(bikevBlock);
-	CAnimManager::RemoveAnimBlockRef(bikehBlock);
-	CAnimManager::RemoveAnimBlockRef(bikedBlock);
 }
 
 void

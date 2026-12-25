@@ -255,8 +255,13 @@ CPlayerPed::ReApplyMoveAnims(void)
 	for(int i = 0; i < ARRAY_SIZE(moveAnims); i++) {
 		CAnimBlendAssociation *curMoveAssoc = RpAnimBlendClumpGetAssociation(GetClump(), moveAnims[i]);
 		if (curMoveAssoc) {
-			if (CGeneral::faststrcmp(CAnimManager::GetAnimAssociation(m_animGroup, moveAnims[i])->hierarchy->name, curMoveAssoc->hierarchy->name)) {
+			CAnimBlendAssociation *moveAssoc = CAnimManager::GetAnimAssociation(m_animGroup, moveAnims[i]);
+			if (!moveAssoc || !moveAssoc->hierarchy || !curMoveAssoc->hierarchy)
+				continue;
+			if (CGeneral::faststrcmp(moveAssoc->hierarchy->name, curMoveAssoc->hierarchy->name)) {
 				CAnimBlendAssociation *newMoveAssoc = CAnimManager::AddAnimation(GetClump(), m_animGroup, moveAnims[i]);
+				if (!newMoveAssoc)
+					continue;
 				newMoveAssoc->blendDelta = curMoveAssoc->blendDelta;
 				newMoveAssoc->blendAmount = curMoveAssoc->blendAmount;
 				curMoveAssoc->blendDelta = -1000.0f;

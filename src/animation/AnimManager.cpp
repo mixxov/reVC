@@ -11,6 +11,9 @@
 #include "AnimBlendAssocGroup.h"
 #include "AnimManager.h"
 #include "Streaming.h"
+#if BR_ASSETS
+#include "br_anim.h"
+#endif
 
 CAnimBlock CAnimManager::ms_aAnimBlocks[NUMANIMBLOCKS];
 CAnimBlendHierarchy CAnimManager::ms_aAnimations[NUMANIMATIONS];
@@ -1147,6 +1150,8 @@ CAnimBlendAssociation*
 CAnimManager::AddAnimation(RpClump *clump, AssocGroupId groupId, AnimationId animId)
 {
 	CAnimBlendAssociation *anim = CreateAnimAssociation(groupId, animId);
+	if(anim == nil)
+		return nil;
 	CAnimBlendClumpData *clumpData = *RPANIMBLENDCLUMPDATA(clump);
 	if(anim->IsMovement()){
 		CAnimBlendAssociation *syncanim = nil;
@@ -1172,6 +1177,8 @@ CAnimBlendAssociation*
 CAnimManager::AddAnimationAndSync(RpClump *clump, CAnimBlendAssociation *syncanim, AssocGroupId groupId, AnimationId animId)
 {
 	CAnimBlendAssociation *anim = CreateAnimAssociation(groupId, animId);
+	if(anim == nil)
+		return nil;
 	CAnimBlendClumpData *clumpData = *RPANIMBLENDCLUMPDATA(clump);
 	if (anim->IsMovement() && syncanim){
 		anim->SyncAnimation(syncanim);
@@ -1189,6 +1196,11 @@ CAnimManager::BlendAnimation(RpClump *clump, AssocGroupId groupId, AnimationId a
 	int removePrevAnim = 0;
 	CAnimBlendClumpData *clumpData = *RPANIMBLENDCLUMPDATA(clump);
 	CAnimBlendAssociation *anim = GetAnimAssociation(groupId, animId);
+	if(anim == nil){
+		// The animation block is missing (Black Russia has no GTA3 archives),
+		// so there is nothing to blend.
+		return nil;
+	}
 	bool isMovement = anim->IsMovement();
 	bool isPartial = anim->IsPartial();
 	CAnimBlendLink *link;
@@ -1219,6 +1231,8 @@ CAnimManager::BlendAnimation(RpClump *clump, AssocGroupId groupId, AnimationId a
 			found->Start(0.0f);
 	}else{
 		found = AddAnimationAndSync(clump, movementAnim, groupId, animId);
+		if(found == nil)
+			return nil;
 		if(!removePrevAnim && !isPartial){
 			found->blendAmount = 1.0f;
 			return found;
@@ -1234,6 +1248,11 @@ void
 CAnimManager::LoadAnimFiles(void)
 {
 	LoadAnimFile("ANIM\\PED.IFP");
+#if BR_ASSETS
+	// Black Russia keeps its animations in the ANP3 format inside
+	// br_anim.bpc instead of the GTA3 .IFP archives.
+	br::LoadBrAnimations();
+#endif
 	ms_aAnimAssocGroups = new CAnimBlendAssocGroup[NUM_ANIM_ASSOC_GROUPS];
 	CreateAnimAssocGroups();
 }
@@ -1472,4 +1491,37 @@ CAnimManager::RemoveLastAnimFile(void)
 	for(i = 0; i < ms_aAnimBlocks[ms_numAnimBlocks].numAnims; i++)
 		ms_aAnimations[ms_aAnimBlocks[ms_numAnimBlocks].firstIndex + i].Shutdown();
 	ms_aAnimBlocks[ms_numAnimBlocks].isLoaded = false;
+}
+
+int32
+CAnimManager::AllocateAnimations(int32 numAnims)
+{
+	if(numAnims <= 0 || ms_numAnimations + numAnims > ARRAY_SIZE(ms_aAnimations))
+		return -1;
+	const int32 first = ms_numAnimations;
+	ms_numAnimations += numAnims;
+	return first;
+}
+
+int32
+CAnimManager::RegisterAnimBlockChecked(const char *name)
+{
+	CAnimBlock *block = GetAnimationBlock(name);
+	if(block)
+		return (int32)(block - ms_aAnimBlocks);
+	if(ms_numAnimBlocks >= NUMANIMBLOCKS){
+		BRLOGW("BRCACHE", "no room for animation block %s", name);
+		return -1;
+	}
+	return RegisterAnimBlock(name);
+}
+
+void
+CAnimManager::SetAnimationBlockInfo(int32 block, int32 firstIndex, int32 numAnims)
+{
+	if(block < 0 || block >= NUMANIMBLOCKS)
+		return;
+	ms_aAnimBlocks[block].firstIndex = firstIndex;
+	ms_aAnimBlocks[block].numAnims = numAnims;
+	ms_aAnimBlocks[block].isLoaded = true;
 }

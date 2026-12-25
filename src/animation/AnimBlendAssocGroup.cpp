@@ -46,6 +46,14 @@ CAnimBlendAssocGroup::DestroyAssociations(void)
 CAnimBlendAssociation*
 CAnimBlendAssocGroup::GetAnimation(uint32 id)
 {
+	// The association list only exists when the animation block was found
+	// and the associations were created. Black Russia has no GTA3 animation
+	// archives, so the list can be missing entirely: returning a pointer
+	// into a NULL array would be a null pointer dereference.
+	if(assocList == nil)
+		return nil;
+	if(id < (uint32)firstAnimId || id >= (uint32)(firstAnimId + numAssociations))
+		return nil;
 	return &assocList[id - firstAnimId];
 }
 
