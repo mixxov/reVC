@@ -203,25 +203,14 @@ public class MainActivity extends AppCompatActivity {
     //
     // The game data of Vice City is not needed and is not asked for: the
     // cache replaces it.
+    //
+    // The cache has to be in the folder of the app: a phone that keeps the
+    // files of the other apps to itself does not let the game read them
+    // from the card, so the cache is imported with the picker of the
+    // system.
     private boolean hasGameFiles() {
-        if (hasBrArchive(gameRoot, "mesh") || hasBrArchive(gameRoot, "textures") ||
-                hasBrArchive(gameRoot, "audio"))
-            return true;
-        // The cache may also sit on the memory card where the player keeps
-        // it already: the engine finds it there on its own, so the game can
-        // be started without importing it once more. The folders are the
-        // ones the engine looks at.
-        for (String root : new String[] {
-                "/sdcard/Android/data/com.revc.game/files",
-                "/sdcard/reVC",
-                "/sdcard/files" }) {
-            File dir = new File(root);
-            if (!dir.isDirectory()) continue;
-            if (hasBrArchive(dir, "mesh") || hasBrArchive(dir, "textures") ||
-                    hasBrArchive(dir, "audio"))
-                return true;
-        }
-        return false;
+        return hasBrArchive(gameRoot, "mesh") || hasBrArchive(gameRoot, "textures") ||
+                hasBrArchive(gameRoot, "audio");
     }
 
     // Looks for an archive of the cache in the given folder. The name of the

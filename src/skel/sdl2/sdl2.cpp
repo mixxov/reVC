@@ -41,10 +41,6 @@ extern char* StorageRootBuffer;
 #include "br_catalog.h"
 #endif
 
-#if defined(RW_GL3)
-#include "src/gl/rwgl3shader.h"
-#endif
-
 #define MAX_SUBSYSTEMS		(16)
 
 rw::EngineOpenParams openParams;

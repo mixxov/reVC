@@ -67,16 +67,25 @@ const char *RefreshCacheRoot()
 	// STORAGE_ROOT (the --dir switch of the engine). That one comes first.
 	if (const char *root = getenv("STORAGE_ROOT")) {
 		if (root && *root) {
-			g_cacheRoot = root;
+			std::string candidate(root);
 			// A trailing slash would double up in the paths that are built
 			// out of it.
-			while (g_cacheRoot.size() > 1 && g_cacheRoot.back() == '/')
-				g_cacheRoot.pop_back();
+			while (candidate.size() > 1 && candidate.back() == '/')
+				candidate.pop_back();
+			// The launcher imports the cache into the app-private storage,
+			// and that is the only place the game can read it from on a
+			// phone that keeps the files of other apps to itself. So the
+			// folder the launcher points at is taken as it is.
+			g_cacheRoot = candidate;
 			return g_cacheRoot.c_str();
 		}
 	}
 
 #if defined(ANDROID)
+	// The folders on the memory card are a fallback for the case that the
+	// game is started without the launcher, and for the older phones that
+	// let an app read the card as it pleases. On the newer ones the read
+	// is refused and the folders are simply not there.
 	for (const char *candidate : kCandidates) {
 		if (!FolderHasCache(candidate))
 			continue;
