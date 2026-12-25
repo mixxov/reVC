@@ -119,10 +119,21 @@ CModelInfo::ShutDown(void)
 CSimpleModelInfo*
 CModelInfo::AddSimpleModel(int id)
 {
-	CSimpleModelInfo *modelinfo;
-	if(id < 0 || id >= MODELINFOSIZE || ms_simpleModelStore.allocPtr >= SIMPLEMODELSIZE)
+	if(id < 0 || id >= MODELINFOSIZE)
 		return nil;
-	modelinfo = CModelInfo::ms_simpleModelStore.Alloc();
+	// The same model is described in more than one .ide file, so the id is
+	// already taken by the time the second file is read. Allocating a new
+	// entry for it would eat the model pool (the Black Russia .ide files
+	// hold 18k rows) and the city would end up empty, so reuse the model
+	// that is already there.
+	if(CBaseModelInfo *existing = ms_modelInfoPtrs[id]){
+		if(existing->GetModelType() == MITYPE_SIMPLE)
+			return static_cast<CSimpleModelInfo*>(existing);
+		return nil;
+	}
+	if(ms_simpleModelStore.allocPtr >= SIMPLEMODELSIZE)
+		return nil;
+	CSimpleModelInfo *modelinfo = CModelInfo::ms_simpleModelStore.Alloc();
 	CModelInfo::ms_modelInfoPtrs[id] = modelinfo;
 	modelinfo->Init();
 	return modelinfo;
@@ -131,10 +142,16 @@ CModelInfo::AddSimpleModel(int id)
 CTimeModelInfo*
 CModelInfo::AddTimeModel(int id)
 {
-	CTimeModelInfo *modelinfo;
-	if(id < 0 || id >= MODELINFOSIZE || ms_timeModelStore.allocPtr >= TIMEMODELSIZE)
+	if(id < 0 || id >= MODELINFOSIZE)
 		return nil;
-	modelinfo = CModelInfo::ms_timeModelStore.Alloc();
+	if(CBaseModelInfo *existing = ms_modelInfoPtrs[id]){
+		if(existing->GetModelType() == MITYPE_TIME)
+			return static_cast<CTimeModelInfo*>(existing);
+		return nil;
+	}
+	if(ms_timeModelStore.allocPtr >= TIMEMODELSIZE)
+		return nil;
+	CTimeModelInfo *modelinfo = CModelInfo::ms_timeModelStore.Alloc();
 	CModelInfo::ms_modelInfoPtrs[id] = modelinfo;
 	modelinfo->Init();
 	return modelinfo;
@@ -143,10 +160,16 @@ CModelInfo::AddTimeModel(int id)
 CWeaponModelInfo*
 CModelInfo::AddWeaponModel(int id)
 {
-	CWeaponModelInfo *modelinfo;
-	if(id < 0 || id >= MODELINFOSIZE || ms_weaponModelStore.allocPtr >= WEAPONMODELSIZE)
+	if(id < 0 || id >= MODELINFOSIZE)
 		return nil;
-	modelinfo = CModelInfo::ms_weaponModelStore.Alloc();
+	if(CBaseModelInfo *existing = ms_modelInfoPtrs[id]){
+		if(existing->GetModelType() == MITYPE_WEAPON)
+			return static_cast<CWeaponModelInfo*>(existing);
+		return nil;
+	}
+	if(ms_weaponModelStore.allocPtr >= WEAPONMODELSIZE)
+		return nil;
+	CWeaponModelInfo *modelinfo = CModelInfo::ms_weaponModelStore.Alloc();
 	CModelInfo::ms_modelInfoPtrs[id] = modelinfo;
 	modelinfo->Init();
 	return modelinfo;

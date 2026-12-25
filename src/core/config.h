@@ -53,12 +53,16 @@ enum Config {
 	// alone has 3125), and the world loads another few hundred from the
 	// .mod archives. The vanilla pool of 3885 ran out long before that, so
 	// every model of the city was dropped.
-	SIMPLEMODELSIZE = 24576,
+	//
+	// The pool has one entry per model, not per name, and the ids of the
+	// city models start at 1001, so the pool has to cover the whole id
+	// range of the world models as well.
+	SIMPLEMODELSIZE = 32768,
 	TIMEMODELSIZE = 385,
 	CLUMPMODELSIZE = 5,
 	WEAPONMODELSIZE = 64,
-	PEDMODELSIZE = 768,
-	VEHICLEMODELSIZE = 512,
+	PEDMODELSIZE = 1024,
+	VEHICLEMODELSIZE = 1024,
 #else
 	SIMPLEMODELSIZE = 3885,
 	TIMEMODELSIZE = 385,
