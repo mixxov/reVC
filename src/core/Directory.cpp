@@ -22,6 +22,12 @@ CDirectory::ReadDirFile(const char *filename)
 	DirectoryInfo dirinfo;
 
 	fd = CFileMgr::OpenFile(filename, "rb");
+	if(fd == 0) {
+		// The directory file is optional: not every game install ships
+		// one (Black Russia has no ANIM\CUTS.DIR). Reading from a failed
+		// handle used to crash the process inside the CRT.
+		return;
+	}
 	while(CFileMgr::Read(fd, (char*)&dirinfo, sizeof(dirinfo)))
 		AddItem(dirinfo);
 	CFileMgr::CloseFile(fd);
@@ -42,6 +48,11 @@ void
 CDirectory::AddItem(const DirectoryInfo &dirinfo)
 {
 	assert(numEntries < maxEntries);
+	// The assert only fires after the overflow already happened, and the
+	// desktop build runs with the assert dialog disabled, so the bound is
+	// enforced here as well.
+	if(numEntries >= maxEntries)
+		return;
 #ifdef FIX_BUGS
 	// don't add if already exists
 	uint32 offset, size;
