@@ -1342,9 +1342,17 @@ void re3_usererror(const char *format, ...)
 #ifdef _WIN32
 	vsprintf_s(re3_buff, re3_buffsize, format, va);
 	va_end(va);
-	
-	::MessageBoxA(nil, re3_buff, "reVC Error!",
-		MB_OK|MB_ICONHAND|MB_SETFOREGROUND|MB_TASKMODAL);
+
+	// The message box blocks the game until someone clicks it, which is
+	// useless when the game runs unattended: the process then sits there
+	// with no window and no log. Write the message to the log instead and
+	// only show the box when there is nobody watching.
+	fprintf(stderr, "[ERROR] %s\n", re3_buff);
+	fflush(stderr);
+	if (!getenv("BR_NO_ASSERT_DIALOG")) {
+		::MessageBoxA(nil, re3_buff, "reVC Error!",
+			MB_OK|MB_ICONHAND|MB_SETFOREGROUND|MB_TASKMODAL);
+	}
 
 	raise(SIGABRT);
 	_exit(3);

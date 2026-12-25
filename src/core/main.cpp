@@ -2404,6 +2404,22 @@ main(int argc, char *argv[])
 	// the log is lost when the game crashes. Write it out unbuffered.
 	setvbuf(stderr, NULL, _IONBF, 0);
 	setvbuf(stdout, NULL, _IONBF, 0);
+#if defined(_WIN32) && !defined(__MWERKS__)
+	// The engine also dies on a breakpoint inside the graphics driver, and
+	// the tail of the log is what says where. Report the exception to the
+	// log before the process goes down.
+	{
+		LONG WINAPI OnException(EXCEPTION_POINTERS *info)
+		{
+			DWORD code = info->ExceptionRecord->ExceptionCode;
+			void *addr = info->ExceptionRecord->ExceptionAddress;
+			fprintf(stderr, "[EXCEPTION] code=0x%08x address=%p\n", code, addr);
+			fflush(stderr);
+			return EXCEPTION_CONTINUE_SEARCH;
+		}
+		AddVectoredExceptionHandler(1, OnException);
+	}
+#endif
 #ifdef __MWERKS__
 	mwInit(); // metrowerks initialisation
 #endif
