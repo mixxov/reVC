@@ -43,10 +43,16 @@ int
 CTxdStore::AddTxdSlot(const char *name)
 {
 	TxdDef *def = ms_pTxdPool->New();
-	assert(def);
+	if(!def){
+		// The pool is full. Returning -1 lets the caller keep the old
+		// slot instead of writing through a null pointer.
+		BRLOGW("TXD","texture dictionary pool is full, '%s' was dropped", name);
+		return -1;
+	}
 	def->texDict = nil;
 	def->refCount = 0;
-	strcpy(def->name, name);
+	strncpy(def->name, name, sizeof(def->name) - 1);
+	def->name[sizeof(def->name) - 1] = 0;
 	return ms_pTxdPool->GetJustIndex(def);
 }
 

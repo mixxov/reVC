@@ -61,6 +61,12 @@ CBaseModelInfo::SetTexDictionary(const char *name)
 	int slot = CTxdStore::FindTxdSlot(name);
 	if(slot == -1)
 		slot = CTxdStore::AddTxdSlot(name);
+	if(slot < 0){
+		// The texture dictionary pool is full. Without a slot the model
+		// would keep the one of the previous model, so leave it alone.
+		BRLOGW("TXD","no free txd slot for '%s'", name);
+		return;
+	}
 	m_txdSlot = slot;
 }
 

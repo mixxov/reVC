@@ -26,7 +26,17 @@ enum Config {
 #else
 	MODELINFOSIZE = 6500,	// 4900 on PS2
 #endif
+#ifdef BR_ASSETS
+	// The Black Russia .ide files name 1712 different texture
+	// dictionaries on their own. The vanilla store holds 1385, so the
+	// pool ran out while the level was still loading and the engine
+	// wrote through the null pointer it got back.
+	// The model info keeps the txd slot in an int16, so 32768 is the
+	// hard upper limit.
+	TXDSTORESIZE = 4096,
+#else
 	TXDSTORESIZE = 1385,
+#endif
 	COLSTORESIZE = 31,
 	EXTRADIRSIZE = 256,
 	CUTSCENEDIRSIZE = 512,
