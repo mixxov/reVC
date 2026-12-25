@@ -54,6 +54,7 @@ long _dwOperatingSystemVersion;
 
 #if BR_ASSETS
 #include "br_catalog.h"
+#include <cstdlib>
 #endif
 
 // This is defined on project-level, via premake5 or cmake
@@ -2293,6 +2294,20 @@ main(int argc, char *argv[])
 #ifdef PS2_MENU
 						gGameState = GS_INIT_PLAYING_GAME;
 #else
+#if BR_ASSETS
+						// Black Russia ships no GTA3 front end: the menu textures
+						// (FRONTEN1.TXD, loadsc0.btx, background.btx, ...) live
+						// in the BR cache as .btx files that the vanilla front end
+						// does not know about, so the menu renders blank and
+						// blocks the transition into the world. With a BR cache
+						// present, skip the front end and go straight into the
+						// Black Russia map.
+						if (br::GetCatalog().ArchiveCount() && getenv("BR_NO_FRONTEND")) {
+							gGameState = GS_INIT_PLAYING_GAME;
+							TRACE("gGameState = GS_INIT_PLAYING_GAME (BR, no front end);");
+							break;
+						}
+#endif
 						gGameState = GS_INIT_FRONTEND;
 						TRACE("gGameState = GS_INIT_FRONTEND;");
 #endif
