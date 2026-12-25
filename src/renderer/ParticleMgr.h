@@ -134,7 +134,7 @@ public:
 	void RangeCheck(tParticleSystemData *pData) { }
 };
 
-VALIDATE_SIZE(cParticleSystemMgr, 0x2FFC);
+VALIDATE_SIZE(cParticleSystemMgr, 0x3408);
 
 extern cParticleSystemMgr mod_ParticleSystemManager;
 

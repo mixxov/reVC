@@ -668,6 +668,23 @@ void CParticle::Initialise()
 			case PARTICLE_BEASTIE:
 				entry->m_ppRaster = &gpBeastieRaster;
 				break;
+
+			// Black Russia additions: reuse the closest vanilla raster.
+			case PARTICLE_STEAM_NITRO:
+				entry->m_ppRaster = gpSmokeRaster;
+				break;
+
+			case PARTICLE_EXPLOSION_SNOW:
+				entry->m_ppRaster = gpExplosionMediumRaster;
+				break;
+
+			case PARTICLE_FIREWORK_START:
+			case PARTICLE_FIREWORK_TRACE:
+			case PARTICLE_FIREWORK_SPARK:
+			case PARTICLE_FIREWORK_EXTRA:
+			case PARTICLE_FIREWORK_FINAL:
+				entry->m_ppRaster = gpGunFlashRaster;
+				break;
 		}
 	}
 

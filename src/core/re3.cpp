@@ -1,4 +1,6 @@
 #include <csignal>
+#include <cstdio>
+#include <cstdlib>
 #define WITHWINDOWS
 #include "common.h"
 #if defined DETECT_JOYSTICK_MENU && defined XINPUT
@@ -1229,6 +1231,14 @@ void re3_assert(const char *expr, const char *filename, unsigned int lineno, con
 {
 #ifdef _WIN32
 	int nCode;
+
+	// A modal assert box blocks the game until someone clicks it, which is
+	// useless when the game runs unattended. With BR_NO_ASSERT_DIALOG the
+	// failure is logged to stderr and the game keeps going.
+	if (getenv("BR_NO_ASSERT_DIALOG")) {
+		fprintf(stderr, "[ASSERT] %s:%d %s(): %s\n", filename, lineno, func, expr);
+		return;
+	}
 
 	strcpy_s(re3_buff, re3_buffsize, "Assertion failed!" );
 	strcat_s(re3_buff, re3_buffsize, "\n" );	
