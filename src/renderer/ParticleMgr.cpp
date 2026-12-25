@@ -74,11 +74,15 @@ void cParticleSystemMgr::LoadParticleData()
 				switch ( param )
 				{
 					case CFG_PARAM_PARTICLE_TYPE_NAME:
-						ASSERT(type < MAX_PARTICLES);
+						if (type >= MAX_PARTICLES) {
+							BRLOGW("PARTICLE", "particle.cfg has more systems than MAX_PARTICLES (%d), ignoring '%s'", MAX_PARTICLES, value);
+							break;
+						}
 						entry = &m_aParticles[type];
 						ASSERT(entry != nil);
 						entry->m_Type = (tParticleType)type++;
-						strcpy(entry->m_aName, value);
+						strncpy(entry->m_aName, value, sizeof(entry->m_aName) - 1);
+						entry->m_aName[sizeof(entry->m_aName) - 1] = '\0';
 						break;
 
 					case CFG_PARAM_RENDER_COLOURING_R:
@@ -246,8 +250,16 @@ void cParticleSystemMgr::LoadParticleData()
 
 				param++;
 
-				if ( param > CFG_PARAM_LAST )
+				// Black Russia appends extra columns to some particle lines
+				// (STEAM_NITRO has 46 fields instead of 41). The surplus
+				// fields must not wrap the parameter counter back to the
+				// particle name, otherwise every extra field is taken for
+				// another particle system and the type counter runs past
+				// MAX_PARTICLES.
+				if ( param > CFG_PARAM_LAST ) {
 					param = CFG_PARAM_FIRST;
+					break;
+				}
 		
 			} while ( value != nil );
 		}
