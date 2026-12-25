@@ -10,6 +10,7 @@
 CAnimBlendAssociation::CAnimBlendAssociation(void)
 {
 	groupId = -1;
+	hierarchy = nil;
 	nodes = nil;
 	blendAmount = 1.0f;
 	blendDelta = 0.0f;
@@ -24,6 +25,7 @@ CAnimBlendAssociation::CAnimBlendAssociation(void)
 
 CAnimBlendAssociation::CAnimBlendAssociation(CAnimBlendAssociation &other)
 {
+	hierarchy = nil;
 	nodes = nil;
 	blendAmount = 1.0f;
 	blendDelta = 0.0f;
@@ -64,6 +66,15 @@ CAnimBlendAssociation::Init(RpClump *clump, CAnimBlendHierarchy *hier)
 {
 	int i;
 	AnimBlendFrameData *frame;
+
+	// A missing animation leaves the association without a hierarchy. It
+	// must not be used, but it must not crash either.
+	if(hier == nil){
+		numNodes = 0;
+		nodes = nil;
+		hierarchy = nil;
+		return;
+	}
 
 	CAnimBlendClumpData *clumpData = *RPANIMBLENDCLUMPDATA(clump);
 	numNodes = clumpData->numFrames;

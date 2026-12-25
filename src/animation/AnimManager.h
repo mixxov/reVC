@@ -143,6 +143,20 @@ public:
 	static void CreateAnimAssocGroups(void);
 	static void RemoveLastAnimFile(void);
 	static CAnimBlendAssocGroup* GetAnimAssocGroups(void) { return ms_aAnimAssocGroups; }
+
+	// Black Russia ships its animations in the ANP3 format instead of the
+	// GTA3 .IFP archives, so the block has to be filled from outside.
+	// The caller owns the CAnimBlendSequence array and hands over one
+	// hierarchy per animation.
+	static int32 GetNumAnimations(void) { return ms_numAnimations; }
+	static int32 GetNumAnimBlocks(void) { return ms_numAnimBlocks; }
+	static CAnimBlendHierarchy *GetAnimationByIndex(int32 n) { return &ms_aAnimations[n]; }
+	// Reserves numAnims hierarchy slots and returns the index of the first
+	// one, or -1 when the pool is exhausted.
+	static int32 AllocateAnimations(int32 numAnims);
+	// Registers a new animation block (or returns the existing one).
+	static int32 RegisterAnimBlockChecked(const char *name);
+	static void SetAnimationBlockInfo(int32 block, int32 firstIndex, int32 numAnims);
 };
 
 #endif // __GTA_ANIMMANAGER_H__

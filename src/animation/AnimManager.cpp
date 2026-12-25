@@ -976,6 +976,12 @@ CAnimManager::Initialise(void)
 	ms_numAnimations = 0;
 	ms_numAnimBlocks = 0;
 	ms_animCache.Init(25);
+#if BR_ASSETS
+	// Black Russia keeps its animations in br_anim.bpc in the ANP3 format.
+	// They have to be in place before the model infos convert their
+	// animation file names into block indices, so load them here.
+	br::LoadBrAnimations();
+#endif
 }
 
 void
@@ -1248,11 +1254,6 @@ void
 CAnimManager::LoadAnimFiles(void)
 {
 	LoadAnimFile("ANIM\\PED.IFP");
-#if BR_ASSETS
-	// Black Russia keeps its animations in the ANP3 format inside
-	// br_anim.bpc instead of the GTA3 .IFP archives.
-	br::LoadBrAnimations();
-#endif
 	ms_aAnimAssocGroups = new CAnimBlendAssocGroup[NUM_ANIM_ASSOC_GROUPS];
 	CreateAnimAssocGroups();
 }
@@ -1275,9 +1276,13 @@ CAnimManager::CreateAnimAssocGroups(void)
 		group->groupId = i;
 		group->firstAnimId = def->animDescs[0].animId;
 		group->CreateAssociations(def->blockName, clump, def->animNames, def->numAnims);
-		for(j = 0; j < group->numAssociations; j++)
+		for(j = 0; j < group->numAssociations; j++){
+			CAnimBlendAssociation *assoc = group->GetAnimation(def->animDescs[j].animId);
+			if(assoc == nil)
+				continue;
 			// GetAnimation(i) in III (but it's in LoadAnimFiles), GetAnimation(group->animDesc[j].animId) in VC
-			group->GetAnimation(def->animDescs[j].animId)->flags |= def->animDescs[j].flags;
+			assoc->flags |= def->animDescs[j].flags;
+		}
 		if(IsClumpSkinned(clump))
 			RpClumpForAllAtomics(clump, AtomicRemoveAnimFromSkinCB, nil);
 		RpClumpDestroy(clump);

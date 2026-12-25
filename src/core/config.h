@@ -65,8 +65,16 @@ enum Config {
 	NUMCOLMODELS = 4400,
 	NUMCUTSCENEOBJECTS = 50,	// not a pool in VC
 
+#ifdef BR_ASSETS
+	// The Black Russia cache ships 97 animation blocks with more than a
+	// thousand animations in total (br_anim.bpc). The vanilla pools hold 35
+	// blocks and 450 animations, which is not enough.
+	NUMANIMBLOCKS = 128,
+	NUMANIMATIONS = 1408,
+#else
 	NUMANIMBLOCKS = 35,
 	NUMANIMATIONS = 450,
+#endif
 
 	NUMTEMPOBJECTS = 40,
 

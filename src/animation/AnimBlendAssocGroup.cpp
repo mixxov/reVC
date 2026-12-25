@@ -54,7 +54,12 @@ CAnimBlendAssocGroup::GetAnimation(uint32 id)
 		return nil;
 	if(id < (uint32)firstAnimId || id >= (uint32)(firstAnimId + numAssociations))
 		return nil;
-	return &assocList[id - firstAnimId];
+	CAnimBlendAssociation *assoc = &assocList[id - firstAnimId];
+	// The block may exist but not contain this animation. Such an
+	// association has no hierarchy and must not be handed out.
+	if(assoc->hierarchy == nil)
+		return nil;
+	return assoc;
 }
 
 CAnimBlendAssociation*
@@ -78,7 +83,6 @@ CAnimBlendAssocGroup::CopyAnimation(uint32 id)
 	CAnimManager::UncompressAnimation(anim->hierarchy);
 	return new CAnimBlendAssociation(*anim);
 }
-
 CAnimBlendAssociation*
 CAnimBlendAssocGroup::CopyAnimation(const char *name)
 {
@@ -183,13 +187,26 @@ CAnimBlendAssocGroup::CreateAssociations(const char *blockName, RpClump *clump, 
 	DestroyAssociations();
 
 	animBlock = CAnimManager::GetAnimationBlock(blockName);
+	if(animBlock == nil){
+		// The animation block does not exist. Black Russia only ships the
+		// blocks it actually uses, so some GTA3 groups are missing.
+		numAssociations = 0;
+		return;
+	}
 	assocList = new CAnimBlendAssociation[numAssocs];
 
-	numAssociations = 0;
+	numAssociations = numAssocs;
 	for(i = 0; i < numAssocs; i++){
-		assocList[i].Init(clump, CAnimManager::GetAnimation(animNames[i], animBlock));
+		CAnimBlendHierarchy *hier = CAnimManager::GetAnimation(animNames[i], animBlock);
+		if(hier == nil){
+			// The block exists but does not contain this animation. The
+			// association stays without a hierarchy; every user of it has
+			// to check for that.
+			debug("ANIM: block %s has no animation %s\n", blockName, animNames[i]);
+			continue;
+		}
+		assocList[i].Init(clump, hier);
 		assocList[i].animId = firstAnimId + i;
 		assocList[i].groupId = groupId;
 	}
-	numAssociations = numAssocs;
 }
