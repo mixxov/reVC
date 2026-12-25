@@ -106,17 +106,29 @@ CClumpModelInfo::SetAnimFile(const char *file)
 
 	m_animFileName = new char[strlen(file)+1];
 	strcpy(m_animFileName, file);
+	m_animFileConverted = false;
 }
 
 void
 CClumpModelInfo::ConvertAnimFileIndex(void)
 {
+	// m_animFileIndex and m_animFileName share a union: the name is only
+	// there until it has been converted into a block index. Black Russia
+	// loads one IPL per map, so this runs over the same model infos again
+	// and again - converting twice would read the index as a string
+	// pointer and crash.
+	if(m_animFileConverted)
+		return;
+
 	if(m_animFileIndex != -1){
 		// we have a string pointer in that union
-		int32 index = CAnimManager::GetAnimationBlockIndex(m_animFileName);
-		delete[] m_animFileName;
+		char *name = m_animFileName;
+		int32 index = CAnimManager::GetAnimationBlockIndex(name);
+		delete[] name;
+		m_animFileName = nil;
 		m_animFileIndex = index;
 	}
+	m_animFileConverted = true;
 }
 
 void

@@ -12,17 +12,27 @@ CWeaponModelInfo::SetAnimFile(const char *file)
 
 	m_animFileName = new char[strlen(file)+1];
 	strcpy(m_animFileName, file);
+	m_animFileConverted = false;
 }
 
 void
 CWeaponModelInfo::ConvertAnimFileIndex(void)
 {
+	// The union holds either the animation file name or its block index,
+	// and Black Russia converts the model infos once per IPL. See
+	// CBaseModelInfo::m_animFileConverted.
+	if(m_animFileConverted)
+		return;
+
 	if(m_animFileIndex != -1){
 		// we have a string pointer in that union
-		int32 index = CAnimManager::GetAnimationBlockIndex(m_animFileName);
-		delete[] m_animFileName;
+		char *name = m_animFileName;
+		int32 index = CAnimManager::GetAnimationBlockIndex(name);
+		delete[] name;
+		m_animFileName = nil;
 		m_animFileIndex = index;
 	}
+	m_animFileConverted = true;
 }
 
 void

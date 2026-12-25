@@ -33,6 +33,11 @@ protected:
 	int16        m_objectId;
 	uint16       m_refCount;
 	int16        m_txdSlot;
+	// The animation file name and its block index share a union in the
+	// derived classes. Black Russia loads one IPL per map, so the model
+	// infos are converted over and over: without this flag the second
+	// conversion would read the block index as a string pointer.
+	bool         m_animFileConverted;
 
 public:
 	CBaseModelInfo(ModelInfoType type);
