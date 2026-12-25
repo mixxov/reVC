@@ -45,12 +45,22 @@ CClumpModelInfo::CreateInstance(void)
 	if(m_clump == nil)
 		return nil;
 	RpClump *clone = RpClumpClone(m_clump);
+	if(clone == nil){
+		BRLOG("BRPED","model %s: the mesh could not be cloned", GetModelName());
+		return nil;
+	}
 	if(IsClumpSkinned(clone)){
 		RpHAnimHierarchy *hier;
 		RpHAnimAnimation *anim;
 
 		hier = GetAnimHierarchyFromClump(clone);
-		assert(hier);
+		if(hier == nil){
+			// Without the hierarchy the skin cannot be animated, and the
+			// clone would be drawn with the bones of the model it came from.
+			BRLOG("BRPED","model %s: the mesh has no animation hierarchy", GetModelName());
+			RpClumpDestroy(clone);
+			return nil;
+		}
 		RpClumpForAllAtomics(clone, SetHierarchyForSkinAtomic, hier);
 		anim = HAnimAnimationCreateForHierarchy(hier);
 		RpHAnimHierarchySetCurrentAnim(hier, anim);

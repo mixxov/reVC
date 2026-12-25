@@ -3,12 +3,15 @@
 
 #include "common.h"
 #include "RwHelper.h"
+#include "NodeName.h"
 #include "br_catalog.h"
 #include "br_log.h"
 #include "br_mod.h"
 #include "Vehicle.h"
 #include "VisibilityPlugins.h"
 #include "RpAnimBlend.h"
+
+#include <string>
 
 RpClump *br::LoadModAsClump(const char *name)
 {
@@ -54,6 +57,13 @@ RpClump *br::LoadPedClump(const char *name)
 {
 	RpClump *rig = LoadModAsClump(name);
 	if(!rig) return nil;
+	// The engine clones the mesh of the model, and the clone starts from the
+	// root frame: a model without one cannot be cloned at all.
+	if(!RpClumpGetFrame(rig)){
+		BRLOG("%s: no root frame", name);
+		RpClumpDestroy(rig);
+		return nil;
+	}
 	RpHAnimHierarchy *hier = GetAnimHierarchyFromClump(rig);
 	RpAtomic *atomic = GetFirstAtomic(rig);
 	RpGeometry *geometry = atomic ? RpAtomicGetGeometry(atomic) : nil;
@@ -70,6 +80,13 @@ RpClump *br::LoadPedClump(const char *name)
 		for(int v = 0; v < RpGeometryGetNumVertices(geometry); ++v)
 			uv[v].v = 1.0f - uv[v].v;
 	}
+	// The engine looks the bones of a ped up by name ("Shead", "Smid", ...),
+	// and the names of the Black Russia models are different. Report the
+	// names that are there, so the mapping can be written down.
+	{
+		extern int brDumpFrameNames(RpClump *clump);
+		brDumpFrameNames(rig);
+	}
 	return rig;
 }
 
@@ -81,6 +98,13 @@ RpClump *br::LoadVehicleClump(const char *name)
 	// the cache (see LoadBrWorld's per-model V-flip). Apply it once here.
 	RpClump *clump = LoadModAsClump(name);
 	if(!clump) return nil;
+	// The engine clones the mesh of the model, and the clone starts from the
+	// root frame: a model without one cannot be cloned at all.
+	if(!RpClumpGetFrame(clump)){
+		BRLOG("%s: no root frame", name);
+		RpClumpDestroy(clump);
+		return nil;
+	}
 	RpAtomic *atomic = GetFirstAtomic(clump);
 	RpGeometry *geometry = atomic ? RpAtomicGetGeometry(atomic) : nil;
 	if(geometry && RpGeometryGetNumTexCoordSets(geometry)){
@@ -94,6 +118,37 @@ RpClump *br::LoadVehicleClump(const char *name)
 	// the suspension code finds real frames.
 	EnsureWheelFrames(clump, name);
 	return clump;
+}
+
+// The engine looks the bones of a ped up by name ("Shead", "Smid", ...), and
+// the names of the Black Russia models are different. Report the names that
+// are there, so the mapping can be written down.
+struct FrameNameDump
+{
+	std::string names;
+};
+
+static RwFrame* CollectFrameName(RwFrame *frame, void *data)
+{
+	FrameNameDump *dump = (FrameNameDump *)data;
+	const char *name = GetFrameNodeName(frame);
+	if(name){
+		dump->names += name;
+		dump->names += " ";
+	}
+	RwFrameForAllChildren(frame, CollectFrameName, data);
+	return nil;
+}
+
+int brDumpFrameNames(RpClump *clump)
+{
+	if(!clump) return 0;
+	RwFrame *root = RpClumpGetFrame(clump);
+	if(!root) return 0;
+	FrameNameDump dump;
+	RwFrameForAllChildren(root, CollectFrameName, &dump);
+	BRLOG("frames: %s", dump.names.c_str());
+	return (int)dump.names.size();
 }
 
 // Attach the four wheel dummy frames (with the hierarchy ids SetupModelNodes /
