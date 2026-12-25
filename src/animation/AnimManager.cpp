@@ -1272,7 +1272,14 @@ CAnimManager::CreateAnimAssocGroups(void)
 			continue;
 
 		CBaseModelInfo *mi = CModelInfo::GetModelInfo(ms_aAnimAssocDefinitions[i].modelIndex);
+		// The model behind the association may be missing (Black Russia
+		// does not ship every vanilla model) or not loaded yet. Then there
+		// is no clump to build the associations on.
+		if(mi == nil)
+			continue;
 		RpClump *clump = (RpClump*)mi->CreateInstance();
+		if(clump == nil)
+			continue;
 		RpAnimBlendClumpInit(clump);
 		CAnimBlendAssocGroup *group = &ms_aAnimAssocGroups[i];
 		const AnimAssocDefinition *def = &ms_aAnimAssocDefinitions[i];

@@ -182,6 +182,8 @@ GetFirstAtomic(RpClump *clump)
 	RpAtomic *atm;
 
 	atm = nil;
+	if(clump == nil)
+		return nil;
 	RpClumpForAllAtomics(clump, GetFirstAtomicCallback, &atm);
 	return atm;
 }
