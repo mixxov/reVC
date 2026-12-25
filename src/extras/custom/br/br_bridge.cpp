@@ -181,6 +181,19 @@ static void ApplyBoneTags(RpClump *clump, RpHAnimHierarchy *hier)
 	}
 	if(mapped)
 		BRLOG("bones: %d of %d got the numbers of the original game", mapped, (int)hier->numNodes);
+	// The names of the bones are not always there, so the bones of the model
+	// are written down with the number they have.
+	{
+		std::string bones;
+		for(int i = 0; i < hier->numNodes; i++){
+			RwFrame *frame = hier->nodeInfo[i].frame;
+			const char *name = frame ? GetFrameNodeName(frame) : nil;
+			char line[128];
+			snprintf(line, sizeof(line), "[%d:%d:%s] ", i, (int)hier->nodeInfo[i].id, name ? name : "?");
+			bones += line;
+		}
+		BRLOG("bone list: %s", bones.c_str());
+	}
 }
 
 // Attach the four wheel dummy frames (with the hierarchy ids SetupModelNodes /

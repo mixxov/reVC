@@ -43,6 +43,9 @@ if(ANDROID)
             log
             GLESv3
             OpenSLES
+            # The NDK ships zlib in its sysroot; the Black Russia .bpc
+            # containers are ZIP archives and need the deflate of it.
+            z
     )
 
     # The SDL2::SDL2 imported target is defined by cmake/android/AndroidConfig.cmake
@@ -55,8 +58,14 @@ endif()
 # zlib: deflate for the Black Russia .bpc (ZIP) containers, see src/extras/custom/br.
 # The BR asset pipeline is compiled on every platform (src/CMakeLists.txt globs
 # *.cpp recursively), so zlib is required everywhere, not only on Android.
-find_package(ZLIB REQUIRED)
-target_link_libraries(${EXECUTABLE} PRIVATE ZLIB::ZLIB)
+#
+# On Android the NDK puts zlib in its sysroot as a plain library without a
+# CMake package, so the package is looked for only where it can exist and the
+# library itself is linked above.
+if(NOT ANDROID)
+    find_package(ZLIB REQUIRED)
+    target_link_libraries(${EXECUTABLE} PRIVATE ZLIB::ZLIB)
+endif()
 target_compile_definitions(${EXECUTABLE} PRIVATE BR_HAVE_ZLIB)
 
 target_include_directories(${EXECUTABLE}

@@ -19,15 +19,19 @@ uintptr_t g_libREVC = NULL;
 bool AndWrapper::AppInitialized = false;
 bool AndWrapper::AppStarted = false;
 
-JAVA_WRAPPER Java_org_libsdl_app_SDLActivity_nativeSetupJNI(JNIEnv* env, jobject initGame)
+// SDL's own libSDL2.so implements SDLActivity.nativeSetupJNI. Exporting that
+// same Java symbol here could make the VM invoke our old, incompatible wrapper
+// instead of SDL's setup routine, and the game would never start. The game
+// path is passed as --dir by the launcher, so no extra JNI method is needed.
+extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *)
 {
-    if(!javaVM) {
-        env->GetJavaVM(&javaVM);
-    }
-
-    g_pJavaWrapper = new CJavaWrapper(env, initGame);
+    javaVM = vm;
+    return JNI_VERSION_1_6;
 }
 
+// The launcher used to hand the game path over through a JNI call of its own.
+// The path comes with the --dir argument instead, but the call is kept so that
+// an older launcher still finds the method it expects.
 JAVA_WRAPPER Java_com_revc_game_core_REVC_setGamePath(JNIEnv *env, jobject obj, jstring value)
 {
     const char* root = env->GetStringUTFChars(value, NULL);
@@ -40,7 +44,7 @@ JAVA_WRAPPER Java_com_revc_game_core_REVC_setGamePath(JNIEnv *env, jobject obj, 
 }
 
 bool AndWrapper::InitLibraries() {
-	g_libREVC = Patch::FindLib("libreVC.so");
+	g_libREVC = Patch::FindLib("librevc.so");
 
 	if (!g_libREVC) {
 		Logger::Log("[ERROR]: Required libraries not found!");

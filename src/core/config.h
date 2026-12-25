@@ -90,12 +90,30 @@ enum Config {
 	NUMENTRYINFOS = 3200,
 	NUMPEDS = 140,
 	NUMVEHICLES = 110,
+#if defined ANDROID
+	// The IPL files of Black Russia hold 36123 placements, and every one of
+	// them becomes a building. The vanilla pool of 7000 was filled long
+	// before the city was done, and the rest of the city was never there.
+	NUMBUILDINGS = 36864,
+#else
 	NUMBUILDINGS = 7000,
+#endif
 	NUMTREADABLES = 1,
 	NUMOBJECTS = 460,
 	NUMDUMMIES = 2340,
 	NUMAUDIOSCRIPTOBJECTS = 192,
+#if defined ANDROID
+	// Every model of the city that is loaded needs a collision model of its
+	// own, and the placements of the IPL files are 36123 in number. The
+	// vanilla pool of 4400 ran out while the city was still loading, and
+	// the objects that had no collision model were dropped.
+	//
+	// A collision model is a small struct with the vertices in a heap
+	// array of its own, so the pool itself is cheap.
+	NUMCOLMODELS = 8192,
+#else
 	NUMCOLMODELS = 4400,
+#endif
 	NUMCUTSCENEOBJECTS = 50,	// not a pool in VC
 
 #ifdef BR_ASSETS

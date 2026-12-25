@@ -196,7 +196,7 @@ struct MapItem {
 	int area, id, lod;
 	CBuilding *entity;
 };
-struct MapModel { int slot, users; };
+struct MapModel { int slot, users; size_t bytes; };
 std::unordered_map<int, std::vector<MapItem>> cells;
 std::unordered_map<std::string, MapModel> models;
 std::vector<int> available;
@@ -204,6 +204,24 @@ std::vector<MapItem*> active, pending;
 std::set<std::string> failed;
 CVector lastCentre;
 int lastArea = -1;
+
+// How much memory the models around the player take, and how much they may
+// take. The models of the city are large - the biggest one is two megabytes
+// - so the number of them alone does not say how much memory the game uses.
+//
+// On the phone the whole city does not fit in the memory, so only the models
+// around the player are kept and the limit says how big they may get. The
+// limit of 128 megabytes is the size of the city around the player in the
+// densest part of the map. A smaller limit would leave holes in the city
+// there, and a hole in the city is worse than a little more memory.
+size_t ms_nModelBytes = 0;
+#if defined ANDROID
+	const size_t ms_nModelBytesMax = 128*1024*1024;
+	const size_t ms_nModelCountMax = 900;
+#else
+	const size_t ms_nModelBytesMax = 1024*1024*1024;
+	const size_t ms_nModelCountMax = 8192;
+#endif
 
 // How many models were dropped and why. The city has thousands of models,
 // so the per-model warnings cannot be read in one screen.
@@ -216,6 +234,64 @@ int rejectedOutOfWorld = 0;
 int Cell(float x) { return int(floorf(x/100.0f)); }
 int CellKey(int x, int y) { return (x+64)*128+y+64; }
 
+// The name of the model file in the cache. Not every model of the city has
+// a file of its own: the archives hold the plain model and the placements
+// of the level ask for numbered variants of it, like "SM_flg_chnt_C001"
+// where the archive only has "SM_flg_chnt_C". The variants are tried one
+// after the other, from the most exact one to the plainest.
+//
+// Without this the city keeps 33 holes in it: 21 of the names that the
+// placements ask for have a plain model in the archive.
+static bool FindModelMember(const char *name, char *out, size_t outSize)
+{
+	char member[32];
+	snprintf(member,sizeof(member),"%s.mod",name);
+	if(br::GetCatalog().Find(member)){
+		snprintf(out,outSize,"%s",member);
+		return true;
+	}
+	// The tail of the name is cut off piece by piece: the number of the
+	// variant, then the letters that go with it.
+	char base[32];
+	snprintf(base,sizeof(base),"%s",name);
+	size_t len = strlen(base);
+	static const char *suffixes[] = {"_001","_002","_003","_004","_005","_a890","_a889","_dance"};
+	for(size_t s=0; s<sizeof(suffixes)/sizeof(suffixes[0]); ++s){
+		size_t sl = strlen(suffixes[s]);
+		if(len > sl && strcasecmp(base+len-sl,suffixes[s])==0){
+			len -= sl;
+			base[len] = 0;
+			snprintf(member,sizeof(member),"%s.mod",base);
+			if(br::GetCatalog().Find(member)){
+				snprintf(out,outSize,"%s",member);
+				return true;
+			}
+		}
+	}
+	// The trailing digits are cut off as well.
+	while(len > 0 && base[len-1] >= '0' && base[len-1] <= '9'){
+		--len;
+		base[len] = 0;
+		snprintf(member,sizeof(member),"%s.mod",base);
+		if(br::GetCatalog().Find(member)){
+			snprintf(out,outSize,"%s",member);
+			return true;
+		}
+	}
+	return false;
+}
+
+// The size of a model in the cache. The city models are large - the biggest
+// one is two megabytes - so the loader keeps an eye on how much memory the
+// models around the player take.
+size_t MapModelSize(const char *name)
+{
+	char member[32];
+	if(!FindModelMember(name, member, sizeof(member))) return 0;
+	const br::ZipEntry *entry = br::GetCatalog().Find(member);
+	return entry ? entry->uncompressedSize : 0;
+}
+
 int LoadMapModel(const char *name)
 {
 	if(available.empty()){
@@ -226,7 +302,11 @@ int LoadMapModel(const char *name)
 	int slot = available.back();
 	{
 		char member[32];
-		snprintf(member,sizeof(member),"%s.mod",name);
+		if(!FindModelMember(name, member, sizeof(member))){
+			BRLOGW("BRWORLD","model %s: not in the cache", name);
+			rejectedNoClump++;
+			return -1;
+		}
 		RpClump *clump = br::LoadModAsClump(member);
 		if(!clump){
 			BRLOGW("BRWORLD","model %s: no clump", name);
@@ -321,20 +401,53 @@ int LoadMapModel(const char *name)
 
 void ReleaseMapItem(MapItem &item)
 {
-	CWorld::Remove(item.entity);
-	delete item.entity;
-	item.entity = nil;
-	MapModel &model = models.at(item.name);
-	if(--model.users) return;
+	if(item.entity){
+		CWorld::Remove(item.entity);
+		delete item.entity;
+		item.entity = nil;
+	}
+	auto it = models.find(item.name);
+	if(it == models.end()) return;
+	MapModel &model = it->second;
+	if(--model.users > 0) return;
 	CBaseModelInfo *mi = CModelInfo::GetModelInfo(model.slot);
-	if(mi->GetNumRefs()) return;
-	mi->Shutdown();
-	mi->SetModelName("");
+	if(mi){
+		// The model is still used by something else, so it cannot be shut
+		// down and the slot must not be given back: another model would
+		// take the slot and the old one would be left in the way.
+		if(mi->GetNumRefs()) return;
+		mi->Shutdown();
+		mi->SetModelName("");
+	}
 	auto &info = CStreaming::ms_aInfoForModel[model.slot];
 	info.m_flags = 0;
 	info.m_loadState = STREAMSTATE_NOTLOADED;
 	available.push_back(model.slot);
+	ms_nModelBytes -= model.bytes;
 	models.erase(item.name);
+}
+}
+
+// Gives the models back that were still in use when they were put back the
+// first time. A model that something else holds keeps its slot, and the slot
+// would be lost for good otherwise.
+static void ReleaseUnusedModels()
+{
+	for(auto it = models.begin(); it != models.end(); ){
+		if(it->second.users > 0){ ++it; continue; }
+		CBaseModelInfo *mi = CModelInfo::GetModelInfo(it->second.slot);
+		if(mi && mi->GetNumRefs()){ ++it; continue; }
+		if(mi){
+			mi->Shutdown();
+			mi->SetModelName("");
+		}
+		auto &info = CStreaming::ms_aInfoForModel[it->second.slot];
+		info.m_flags = 0;
+		info.m_loadState = STREAMSTATE_NOTLOADED;
+		available.push_back(it->second.slot);
+		ms_nModelBytes -= it->second.bytes;
+		it = models.erase(it);
+	}
 }
 }
 
@@ -343,6 +456,7 @@ void CFileLoader::ClearBrWorld()
 	for(auto item : active) ReleaseMapItem(*item);
 	active.clear(); pending.clear(); cells.clear(); models.clear();
 	available.clear(); failed.clear(); lastArea = -1;
+	ms_nModelBytes = 0;
 }
 
 void CFileLoader::LoadBrWorld()
@@ -454,14 +568,42 @@ void CFileLoader::StreamBrWorld(const CVector &pos, int area, bool initial)
 	// lies far away from it. The first pass therefore has to cover the
 	// whole map, otherwise the player starts in an empty world and only
 	// the few objects around the spawn are ever there.
+	//
+	// On the phone the city does not fit in the memory: the models of it
+	// take half a gigabyte. There the city is streamed around the player
+	// instead, the same way the desktop version does it after the player
+	// has walked away from the spawn: the part around the player is
+	// loaded, and what the player walks away from is freed again.
+	//
+	// The radius of 700 units holds about 640 models at the spawn and
+	// about 790 at the densest part of the map, so the city around the
+	// player is there after a second or two.
+#if defined ANDROID
+	const float loadRadius = 700.0f;
+	const float keepRadius = 750.0f;
+#else
 	const float loadRadius = initial ? 4000.0f : 220.0f;
+	const float keepRadius = 280.0f;
+#endif
 	const float loadRadiusSqr = loadRadius * loadRadius;
-	if(initial || area!=lastArea || (pos-lastCentre).MagnitudeSqr()>144){
+	// How far the player has walked since the last frame. The number is
+	// needed before the place of the player is written down.
+	const float moved = (pos-lastCentre).MagnitudeSqr();
+#if defined ANDROID
+	// On the phone the list of the neighbourhood is put together again in
+	// every frame: the player walks through the city and the part he comes
+	// to has to be there. The list is small - only the placements around
+	// the player that are not in the world yet - so this costs little.
+	const bool rebuild = true;
+#else
+	const bool rebuild = initial || area!=lastArea || moved>144;
+#endif
+	if(rebuild){
 		lastCentre=pos; lastArea=area;
 		pending.clear();
 		for(size_t i=0;i<active.size();){
 			MapItem *m=active[i];
-			if(m->area==area && distance(m)<280*280){ ++i; continue; }
+			if(m->area==area && distance(m)<keepRadius*keepRadius){ ++i; continue; }
 			ReleaseMapItem(*m);
 			active[i]=active.back(); active.pop_back();
 		}
@@ -469,10 +611,18 @@ void CFileLoader::StreamBrWorld(const CVector &pos, int area, bool initial)
 		// neighbourhood of the player.
 		int x0, x1, y0, y1;
 		if(initial){
+#if defined ANDROID
+			// On the phone the first pass only reaches as far as the
+			// player can see. The rest of the city comes in while the
+			// player walks through it.
+			x0 = Cell(pos.x-loadRadius); x1 = Cell(pos.x+loadRadius);
+			y0 = Cell(pos.y-loadRadius); y1 = Cell(pos.y+loadRadius);
+#else
 			x0 = -64; x1 = 64; y0 = -64; y1 = 64;
+#endif
 		}else{
-			x0 = Cell(pos.x-220); x1 = Cell(pos.x+220);
-			y0 = Cell(pos.y-220); y1 = Cell(pos.y+220);
+			x0 = Cell(pos.x-loadRadius); x1 = Cell(pos.x+loadRadius);
+			y0 = Cell(pos.y-loadRadius); y1 = Cell(pos.y+loadRadius);
 		}
 		for(int x=x0;x<=x1;x++)
 			for(int y=y0;y<=y1;y++){
@@ -482,10 +632,42 @@ void CFileLoader::StreamBrWorld(const CVector &pos, int area, bool initial)
 					if(!m.entity && m.area==area && distance(&m)<loadRadiusSqr && strncasecmp(m.name,"LOD",3) && !failed.count(m.name))
 						pending.push_back(&m);
 			}
+		// The nearest placement is taken first, so that the ground under
+		// the player is there before the far side of the horizon.
 		std::sort(pending.begin(),pending.end(),[&](MapItem *a,MapItem *b){ return distance(a)>distance(b); });
 	}
+	// Reading a model out of the archive takes a while, and a phone cannot
+	// read hundreds of them in one frame without the picture stopping. So
+	// the number of the models that are read in a frame grows in the first
+	// frames: the ground under the player comes up at once, and the city
+	// around it follows.
+	static int fillFrames = 0;
+	if(initial) fillFrames = 0;
+#if defined ANDROID
+	// The number of the models that are read in a frame grows in the first
+	// frames: the ground under the player comes up at once, and the city
+	// around it follows. Once the neighbourhood is full, only one model is
+	// read in a frame, so that the game keeps its pace while the player
+	// walks through the city.
+	int budget = fillFrames < 3 ? 4 : (fillFrames < 12 ? 12 : 32);
+	const int maxIterations = 256;
+	++fillFrames;
+	// The neighbourhood is full when there is nothing left in it that could
+	// be put in the world.
+	if(pending.empty()) fillFrames = 1000;
+	if(fillFrames > 12){
+		budget = 2;
+	}
+	// The player has walked into a part of the city that is not there yet.
+	// The models are read faster again, so that the street he walks down
+	// comes up quickly.
+	if(moved > 300.0f*300.0f && fillFrames > 12)
+		fillFrames = 12;
+#else
 	int budget=initial ? 512 : 1;
-	for(int n=0; !pending.empty() && budget && n<(initial ? 4096 : 128); ++n){
+	const int maxIterations = initial ? 4096 : 128;
+#endif
+	for(int n=0; !pending.empty() && budget && n<maxIterations; ++n){
 		MapItem &m=*pending.back();
 		if(distance(&m)>loadRadius*loadRadius) break;
 		pending.pop_back();
@@ -493,11 +675,17 @@ void CFileLoader::StreamBrWorld(const CVector &pos, int area, bool initial)
 		if(!models.count(m.name)){
 			// The city has more than nine thousand different models, and the
 			// pool of the model infos holds them all, so keep them loaded.
-			if(available.empty() || models.size()>=8192) continue;
+			//
+			// On the phone only the models around the player are kept, and
+			// the loader also keeps an eye on the memory they take: the
+			// biggest model of the city is two megabytes.
+			size_t size = MapModelSize(m.name);
+			if(models.size()>=ms_nModelCountMax || ms_nModelBytes+size > ms_nModelBytesMax) continue;
 			--budget;
 			int slot=LoadMapModel(m.name);
 			if(slot<0){ failed.insert(m.name); continue; }
-			models[m.name]=MapModel{slot,0};
+			models[m.name]=MapModel{slot,0,size};
+			ms_nModelBytes += size;
 		}
 		MapModel &model=models.at(m.name);
 		CBuilding *b=new CBuilding;
@@ -515,6 +703,9 @@ void CFileLoader::StreamBrWorld(const CVector &pos, int area, bool initial)
 		CWorld::Add(b);
 		m.entity=b; ++model.users; active.push_back(&m);
 	}
+	// The models that were still in use are given back as soon as the last
+	// user lets them go.
+	ReleaseUnusedModels();
 	if(initial || (pending.empty() && !budget)){
 		BRLOGI("BRWORLD","active=%d meshes=%d pending=%d failed=%d",
 			int(active.size()),int(models.size()),int(pending.size()),int(failed.size()));
