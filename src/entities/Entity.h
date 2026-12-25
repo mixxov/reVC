@@ -141,11 +141,17 @@ public:
 	bool IsDummy(void) { return m_type == ENTITY_TYPE_DUMMY; }
 
 	RpAtomic *GetAtomic(void) {
-		assert(RwObjectGetType(m_rwObject) == rpATOMIC);
+		// The model may be missing or not streamed in yet, so there is no
+		// atomic behind this entity.
+		if(m_rwObject == nil || RwObjectGetType(m_rwObject) != rpATOMIC)
+			return nil;
 		return (RpAtomic*)m_rwObject;
 	}
 	RpClump *GetClump(void) {
-		assert(RwObjectGetType(m_rwObject) == rpCLUMP);
+		// The model may be missing (Black Russia does not ship every
+		// vanilla model) or not streamed in yet, so there is no clump.
+		if(m_rwObject == nil || RwObjectGetType(m_rwObject) != rpCLUMP)
+			return nil;
 		return (RpClump*)m_rwObject;
 	}
 

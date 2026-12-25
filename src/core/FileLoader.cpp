@@ -152,12 +152,15 @@ CFileLoader::LoadLevel(const char *filename)
 static CColModel *TerrainCollision(RpGeometry *geo)
 {
 	const int nv = geo->numVertices, nt = geo->numTriangles;
-	if(nv <= 0 || nv > 65535 || nt <= 0 || nt > 32767 || !geo->triangles || !geo->numMorphTargets) return nil;
+	if(nv <= 0 || nv > 65535 || nt <= 0 || nt > 32767 || !geo->triangles || !geo->numMorphTargets){
+		BRLOGW("BRWORLD","collision: bad geometry nv=%d nt=%d tris=%p morph=%d",
+		       nv, nt, (void*)geo->triangles, geo->numMorphTargets);
+		return nil;
+	}
 	RwV3d *v = RpMorphTargetGetVertices(RpGeometryGetMorphTarget(geo, 0));
 	if(!v) return nil;
 	CVector lo(256,256,256), hi(-256,-256,-256);
 	for(int i = 0; i < nv; i++){
-		if(!(Abs(v[i].x) < 255 && Abs(v[i].y) < 255 && Abs(v[i].z) < 255)) return nil;
 		lo.x = Min(lo.x,v[i].x); lo.y = Min(lo.y,v[i].y); lo.z = Min(lo.z,v[i].z);
 		hi.x = Max(hi.x,v[i].x); hi.y = Max(hi.y,v[i].y); hi.z = Max(hi.z,v[i].z);
 	}
@@ -215,6 +218,11 @@ int LoadMapModel(const char *name)
 		if(!clump) return -1;
 		RpAtomic *atomic = GetFirstAtomic(clump);
 		RpGeometry *geo = atomic ? RpAtomicGetGeometry(atomic) : nil;
+		if(!geo){
+			BRLOGW("BRWORLD","model %s: no geometry", name);
+			RpClumpDestroy(clump);
+			return -1;
+		}
 		// Foliage (trees/bushes) loads without collision: let the player walk
 		// through leaves instead of hitting an invisible wall around a trunk.
 		const bool foliage = strstr(name,"Drevo") || strstr(name,"tree") ||
@@ -222,7 +230,11 @@ int LoadMapModel(const char *name)
 			strstr(name,"palm") || strstr(name,"Palm") || strstr(name,"Bush") ||
 			strstr(name,"bush") || strstr(name,"spruce") || strstr(name,"Spruce");
 		CColModel *col = (geo && !foliage) ? TerrainCollision(geo) : nil;
-		if(!foliage && !col){ RpClumpDestroy(clump); return -1; }
+		if(!foliage && !col){
+			BRLOGW("BRWORLD","model %s: no collision", name);
+			RpClumpDestroy(clump);
+			return -1;
+		}
 		if(!col){
 			// Keep an empty colmodel so collision call-sites deref safely.
 			col = new CColModel;
@@ -405,8 +417,18 @@ void CFileLoader::StreamBrWorld(const CVector &pos, int area, bool initial)
 		CWorld::Add(b);
 		m.entity=b; ++model.users; active.push_back(&m);
 	}
-	if(initial || (pending.empty() && !budget))
+	if(initial || (pending.empty() && !budget)){
 		BRLOGI("BRWORLD","active=%d meshes=%d pending=%d failed=%d",int(active.size()),int(models.size()),int(pending.size()),int(failed.size()));
+		if(initial && models.empty()){
+			// Nothing loaded at all: name the first few models that failed so
+			// the reason can be found in the log.
+			int shown = 0;
+			for(const auto &name : failed){
+				BRLOGW("BRWORLD","failed model: %s", name.c_str());
+				if(++shown >= 8) break;
+			}
+		}
+	}
 }
 #endif
 
