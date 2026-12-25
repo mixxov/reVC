@@ -48,7 +48,7 @@ jobs:
     - name: Build
       shell: pwsh
       run: |
-        & msbuild -m build/reVC.sln /property:Configuration=${{matrix.buildtype}} /property:Platform=${matrix.platform} /fl "/flp:logfile=msbuild.log;verbosity=normal"
+        & msbuild -m build/reVC.sln /property:Configuration=${{matrix.buildtype}} /property:Platform=${{matrix.platform}} /fl "/flp:logfile=msbuild.log;verbosity=normal"
         $buildExit = $LASTEXITCODE
         if ($buildExit -ne 0) {
           $errors = Select-String -Path msbuild.log -Pattern '(: error [A-Z]+[0-9]+:|error MSB[0-9]+:)' | Select-Object -First 20
