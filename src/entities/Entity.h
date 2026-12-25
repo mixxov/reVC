@@ -104,7 +104,12 @@ public:
 	void SetType(uint8 type) { m_type = type; }
 	uint8 GetStatus() const { return m_status; }
 	void SetStatus(uint8 status) { m_status = status; }
-	CColModel *GetColModel(void) { return CModelInfo::GetModelInfo(m_modelIndex)->GetColModel(); }
+	// The model of an entity of Black Russia does not always have a model
+	// info of its own, and then it has no collision model either.
+	CColModel *GetColModel(void) {
+		CBaseModelInfo *mi = CModelInfo::GetModelInfo(m_modelIndex);
+		return mi ? mi->GetColModel() : nil;
+	}
 	bool GetIsStatic(void) const { return bIsStatic || bIsStaticWaitingForCollision; }
 	void SetIsStatic(bool state) { bIsStatic = state; }
 #ifdef COMPATIBLE_SAVES
