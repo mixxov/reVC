@@ -1142,7 +1142,6 @@ CFileLoader::LoadObject(const char *line)
 	// hold 18k rows) and the city would end up empty, so reuse the model
 	// that is already there.
 	CBaseModelInfo *existing = CModelInfo::GetModelInfo(id);
-	CSimpleModelInfo *mi;
 	if(existing && existing->GetModelType() == MITYPE_SIMPLE)
 		mi = static_cast<CSimpleModelInfo*>(existing);
 	else
@@ -1198,7 +1197,6 @@ CFileLoader::LoadTimeObject(const char *line)
 	}
 
 	CBaseModelInfo *existing = CModelInfo::GetModelInfo(id);
-	CTimeModelInfo *mi;
 	if(existing && existing->GetModelType() == MITYPE_TIME)
 		mi = static_cast<CTimeModelInfo*>(existing);
 	else
@@ -1231,7 +1229,6 @@ CFileLoader::LoadWeaponObject(const char *line)
 		return -1;
 
 	CBaseModelInfo *existing = CModelInfo::GetModelInfo(id);
-	CWeaponModelInfo *mi;
 	if(existing && existing->GetModelType() == MITYPE_WEAPON)
 		mi = static_cast<CWeaponModelInfo*>(existing);
 	else
@@ -1287,7 +1284,6 @@ CFileLoader::LoadVehicleObject(const char *line)
 	   strcmp(type, "train") && strcmp(type, "heli") && strcmp(type, "plane"))
 		return;
 	CBaseModelInfo *existing = CModelInfo::GetModelInfo(id);
-	CVehicleModelInfo *mi;
 	if(existing && existing->GetModelType() == MITYPE_VEHICLE)
 		mi = static_cast<CVehicleModelInfo*>(existing);
 	else
@@ -1379,7 +1375,6 @@ CFileLoader::LoadPedObject(const char *line)
 	carsCanDrive = mask;
 
 	CBaseModelInfo *existing = CModelInfo::GetModelInfo(id);
-	CPedModelInfo *mi;
 	if(existing && existing->GetModelType() == MITYPE_PED)
 		mi = static_cast<CPedModelInfo*>(existing);
 	else
