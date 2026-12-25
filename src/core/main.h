@@ -19,7 +19,10 @@ struct GlobalScene
 };
 extern GlobalScene Scene;
 
-extern uint8 work_buff[55000];
+// Scratch buffer for the text/asset loaders (object.dat, handling.cfg, ...).
+// Black Russia's data files are far bigger than the originals: object.dat is
+// ~149 KB and handling.cfg ~93 KB, so the classic 55 KB buffer overflows.
+extern uint8 work_buff[262144];
 extern char gString[256];
 extern char gString2[512];
 extern wchar gUString[256];

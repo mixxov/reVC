@@ -15,27 +15,44 @@
 #include "Timer.h"
 #include "Lights.h"
 #include "MemoryMgr.h"
+#if BR_ASSETS
+#include "br_bridge.h"
+#endif
 
 RpClump *gpPlayerClump;
 float gOldFov;
 
 int CPlayerSkin::m_txdSlot;
 
-void
+bool
 FindPlayerDff(uint32 &offset, uint32 &size)
 {
 	int file;
 	CDirectory::DirectoryInfo info;
 
+	offset = 0;
+	size = 0;
+
 	file = CFileMgr::OpenFile("models\\gta3.dir", "rb");
+	// Black Russia has no real GTA3 archive: models/gta3.dir is an empty
+	// placeholder, so there is no player.dff to look up. Without this guard
+	// offset/size stayed uninitialised and the CD read used garbage.
+	if(file <= 0)
+		return false;
 
 	do {
 		if (!CFileMgr::Read(file, (char*)&info, sizeof(CDirectory::DirectoryInfo)))
-			return;
+			break;
 	} while (strcasecmp("player.dff", info.name) != 0);
+
+	CFileMgr::CloseFile(file);
+
+	if(strcasecmp("player.dff", info.name) != 0)
+		return false;
 
 	offset = info.offset;
 	size = info.size;
+	return size > 0;
 }
 
 void
@@ -52,7 +69,17 @@ LoadPlayerDff(void)
 		streamWasAdded = true;
 	}
 
-	FindPlayerDff(offset, size);
+	if (!FindPlayerDff(offset, size)) {
+		// No player.dff in the archive (BR ships an empty gta3.dir): fall back
+		// to the BR model loader.
+		if (streamWasAdded)
+			CdStreamRemoveImages();
+#if BR_ASSETS
+		gpPlayerClump = br::LoadModAsClump("player.mod");
+#endif
+		return;
+	}
+
 	buffer = (uint8*)RwMallocAlign(size << 11, 2048);
 	CdStreamRead(0, buffer, offset, size);
 	CdStreamSync(0);

@@ -488,13 +488,22 @@ CFileMgr::LoadFile(const char *file, uint8 *buf, int maxlen, const char *mode)
 	}
 	len = 0;
 	do{
-		n = myfread(buf + len, 1, 0x4000, fd);
+		// Never read past the caller's buffer: the original code only
+		// asserted, but the assert fires *after* the overflow already
+		// happened. Black Russia's data files (object.dat ~149 KB) are much
+		// bigger than the classic 55 KB scratch buffer.
+		// One byte is reserved for the terminating NUL.
+		if(len + 1 >= maxlen)
+			break;
+		size_t chunk = 0x4000;
+		if((size_t)(maxlen - len - 1) < chunk)
+			chunk = (size_t)(maxlen - len - 1);
+		n = myfread(buf + len, 1, chunk, fd);
 #ifndef FIX_BUGS
 		if (n < 0)
 			return -1;
 #endif
 		len += n;
-		assert(len < maxlen);
 	}while(n == 0x4000);
 	buf[len] = 0;
 	myfclose(fd);
