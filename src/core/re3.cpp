@@ -1237,6 +1237,7 @@ void re3_assert(const char *expr, const char *filename, unsigned int lineno, con
 	// failure is logged to stderr and the game keeps going.
 	if (getenv("BR_NO_ASSERT_DIALOG")) {
 		fprintf(stderr, "[ASSERT] %s:%d %s(): %s\n", filename, lineno, func, expr);
+		fflush(stderr);
 		return;
 	}
 

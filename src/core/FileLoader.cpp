@@ -285,9 +285,9 @@ int LoadMapModel(const char *name)
 		// The slot may already hold a model of another kind (a ped or a
 		// vehicle with the same id), so the type has to be checked before
 		// the pointer is used.
-		CBaseModelInfo *info = CModelInfo::GetModelInfo(slot);
-		CSimpleModelInfo *mi = (info && info->GetModelType() == MITYPE_SIMPLE) ?
-			static_cast<CSimpleModelInfo*>(info) : nil;
+		CBaseModelInfo *slotInfo = CModelInfo::GetModelInfo(slot);
+		CSimpleModelInfo *mi = (slotInfo && slotInfo->GetModelType() == MITYPE_SIMPLE) ?
+			static_cast<CSimpleModelInfo*>(slotInfo) : nil;
 		if(!mi) mi = CModelInfo::AddSimpleModel(slot);
 		if(!mi){
 			BRLOGW("BRWORLD","model %s: no room for a simple model (slot %d)", name, slot);
