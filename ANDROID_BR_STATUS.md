@@ -2,12 +2,54 @@
 
 ## Статус: CI зелёный, APK собран и проверен
 
-Ран `51855261490` (commit `fde9bd21`) — обе джобы успешны:
-- `Build Android APK (debug)` — 3m19s
-- `Build Android APK (release)` — 4m21s
+Ран `51858684593` (commit `5e876ead`) — обе джобы успешны:
+- `Build Android APK (debug)` — 3m21s
+- `Build Android APK (release)` — 3m50s
 - шаг `Verify game library and assets in APK` — пройден для обоих
 
-## Что сделано (4 коммита)
+Игра работает **только с файлами Black Russia**. GTA-данные (`gta_vc.dat`,
+`gta3.img`) не нужны и не запрашиваются.
+
+## Игра только на BR-файлах (commit `5e876ead`)
+
+**Что было не так:** лаунчер требовал `data/gta_vc.dat` + `models/gta3.img`
+и без них не давал запустить игру. Это требование пришло из upstream-ветки
+(vanilla VC) и для Black Russia бессмысленно.
+
+**BR-кэш самодостаточен** (проверено по реальному кэшу `run_pc/gamedata/files`):
+- `data/` — `config.dat`, `GTA_VC.DAT`, `DEFAULT.DAT`, `object.dat`, `ped.dat`,
+  `handling.cfg`, `surface.dat`, `particle.cfg`, `carcols.dat`, `map.zon`,
+  `freeroam_miami.scm`, все `.ide`/`.ipl` карт BR
+- `mesh/` — модели (`.bpc`), `textures/` — текстуры, `audio/` — звук
+- `anim/ped.ani`, `models/coll/peds.col`, `models/*.txd`, `TEXT/*.gxt`
+
+**Правки движка** (`src/core/CdStream_posix.cpp`):
+1. `CdStreamInit` — раньше при отсутствии `models/gta3.img` был `ASSERT(0); return;`
+   → потоковая подсистема не инициализировалась вообще. Теперь ставится
+   **без образа** (новая функция `InitCdStreamWithoutImages`): модели BR идут
+   мимо CdStream (свой путь `br::LoadModAsClump`), файлы кэша читаются как
+   обычные файлы через `CFileMgr` (корень = `STORAGE_ROOT`).
+2. `CdStreamAddImage` — раньше `assert(false)` при отсутствии файла образа.
+   **Это была реальная блокирующая ошибка:** `data/config.dat` BR-кэша содержит
+   `CDIMAGE mesh\br_cars_01_nologo.bpc` и `mesh\br_event_ny.bpc`, которых
+   в кэше НЕТ → игра падала бы при старте на Android. Теперь отсутствие
+   образа — не ошибка.
+3. `GetGTA3ImgSize` — `ASSERT(gImgFiles[0] > 0)` → при 0 образов возвращает 0
+   (`ms_imageSize` только сравнивается, деления на ноль нет).
+
+**Правки лаунчера:**
+- `hasGameFiles()` → ищет архивы BR (`mesh`/`textures`/`audio`: `.bpc`,
+  `br_*.zip`, `common.zip`) вместо `gta_vc.dat`/`gta3.img`
+- строки (ru/en) переписаны под BR-кэш
+
+**Уже было BR-совместимо** (проверено):
+- `Script.cpp:740` — fallback `main.scm` → `freeroam_miami.scm`
+- `PlayerSkin.cpp:72` — fallback `player.mod` из `br_common.bpc`
+- `FileLoader.cpp:126` — `LoadScene` пропускается, если есть BR-кэш
+- `br_config.h` — «the cache is optional: when no .bpc container is found
+  the loader simply finds nothing and the game runs as plain VC»
+
+## Что сделано (6 коммитов)
 
 1. `65198d8e` — инфраструктура Android из upstream + Android-стриминг города BR:
    - `android/launcher/app/CMakeLists.txt`: `add_subdirectory` игры (раньше был закомментирован → APK шёл без нативной игры)
@@ -24,6 +66,11 @@
 3. `dbdbee6f` — merge `66846b70` стратегией `ours`: upstream стал предком, дерево BR не тронуто
 
 4. `fde9bd21` — закрывающая скобка в `FileLoader.cpp` (единственная ошибка компиляции CI)
+
+5. `9d081e1f` — `ANDROID_BR_STATUS.md` (этот документ)
+
+6. `5e876ead` — игра только на BR-файлах: CdStream без образа, лаунчер ищет
+   кэш BR, строки переписаны
 
 ## Проверка APK (локально, из артефакта CI)
 
@@ -51,11 +98,15 @@ GTA-данных (`gta_vc.dat`, `gta3.img`) в APK нет — как и заду
 → `sdl2.cpp:1457` `setenv("STORAGE_ROOT", ...)` → `sdl2.cpp:1477` `br::InitFromStorage()`
 → `Catalog::Init(root)` → скан `<root>/mesh/*.bpc`, `<root>/textures`, `<root>/audio`
 
-`hasGameFiles()` требует `data/gta_vc.dat` + `models/gta3.img` (свои данные игрока) — кэш BR в `mesh/` не блокируется.
+`hasGameFiles()` требует **архивы кэша BR** в `mesh`/`textures`/`audio` — GTA-данных не требует.
+
+Порядок в лаунчере: сначала импорт игрока в `gameRoot`, потом `installSupportFiles()`
+(assets перезаписывают одноимённые файлы — это файлы reVC: `freeroam_miami.scm`, `*.txd`).
 
 ## Осталось
 
-- Установить APK на телефон, импортировать папку с GTA-данными + кэшем BR (`mesh/br_map_*.bpc`, ~1.3 ГБ) → проверить, что город грузится и стримится.
+- Установить APK на телефон, импортировать **только кэш BR** (папка с `mesh/`, `textures/`,
+  `audio/`, `data/`, `models/`, `anim/`, `TEXT/`; ~1.3 ГБ) → проверить, что город грузится и стримится.
 - Нужен `adb`/устройство (`adb devices` был пуст).
 - Консультанту отправлен запрос (без ответа): про `FileLoader.cpp`/`config.h`/`CMakeLists.txt` в `66846b70` и про `tools/android/check_apk.py`.
 
