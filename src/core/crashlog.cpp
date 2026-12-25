@@ -15,8 +15,14 @@
 // would need dbghelp), but every frame is reported as "module+offset",
 // which is enough to tell whether the crash happened in the game, in a
 // DLL or in the driver.
+#ifdef _WIN32
+#define WITHWINDOWS
+#endif
+
 #include "common.h"
 
+#include <cstdio>
+#include <cstring>
 #include <exception>
 #include <typeinfo>
 
@@ -35,7 +41,7 @@ void PrintAddress(const char *label, void *address)
 
 	if (address && GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
 	                                 GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-	                                 (LPCWSTR)address, &module)) {
+	                                 (LPCSTR)address, &module)) {
 		GetModuleFileNameA(module, path, MAX_PATH - 1);
 		const char *slash = strrchr(path, '\\');
 		const char *name = slash ? slash + 1 : path;
