@@ -18,42 +18,49 @@ static const int MAX_ANIMS_PER_FILE = 512;
 
 // Заполняет одну последовательность движка из дорожки ANP3.
 //
-// Формат кадра совпадает с KeyFrameCompressed движка:
-//   rotation    — 4 x int16, деление на 4096;
-//   translation — 3 x int16, деление на 1024 (только у дорожек типа 4);
-//   time        — int16, деление на 60 (абсолютное время кадра).
+// Формат кадра (проверено по всему кэшу br_anim.bpc):
+//   type 3 — 4 x int16 кватернион (деление на 4096) + int16 время (деление на 60);
+//   type 4 — те же 4 x int16 кватернион, затем int16 время (деление на 60)
+//             и 3 x int16 трансляция (деление на 1024).
+// Время во всех дорожках лежит по смещению 8 и не убывает.
+//
+// Движок собран без ANIM_COMPRESSION, поэтому он читает только несжатые
+// кадры (keyFrames); сжатые (keyFramesCompressed) он не трогает.
 static bool FillSequence(CAnimBlendSequence &seq, const Anp3Sequence &src)
 {
 	if(src.frameCount == 0 || src.frameCount > 0xFFFF)
 		return false;
 	seq.SetName((char *)src.name);
-	seq.SetNumFrames((int)src.frameCount, src.translated, true);
+	seq.SetNumFrames((int)src.frameCount, src.translated, false);
 	seq.SetBoneTag(src.boneId);
 
 	const uint8_t *frames = src.frames;
 	const size_t stride = src.Stride();
+	const float rotScale = 1.0f/4096.0f;
+	const float timeScale = 1.0f/60.0f;
+	const float transScale = 1.0f/1024.0f;
 	if(src.translated){
-		KeyFrameTransCompressed *kf = (KeyFrameTransCompressed *)seq.GetKeyFrameCompressed(0);
+		KeyFrameTrans *kf = (KeyFrameTrans *)seq.GetKeyFrame(0);
 		for(uint32_t k = 0; k < src.frameCount; ++k, ++kf){
 			const int16_t *v = (const int16_t *)(frames + k * stride);
-			kf->rot[0] = v[0];
-			kf->rot[1] = v[1];
-			kf->rot[2] = v[2];
-			kf->rot[3] = v[3];
-			kf->trans[0] = v[4];
-			kf->trans[1] = v[5];
-			kf->trans[2] = v[6];
-			kf->deltaTime = v[7];
+			kf->rotation.x = v[0]*rotScale;
+			kf->rotation.y = v[1]*rotScale;
+			kf->rotation.z = v[2]*rotScale;
+			kf->rotation.w = v[3]*rotScale;
+			kf->deltaTime = v[4]*timeScale;
+			kf->translation.x = v[5]*transScale;
+			kf->translation.y = v[6]*transScale;
+			kf->translation.z = v[7]*transScale;
 		}
 	}else{
-		KeyFrameCompressed *kf = (KeyFrameCompressed *)seq.GetKeyFrameCompressed(0);
+		KeyFrame *kf = (KeyFrame *)seq.GetKeyFrame(0);
 		for(uint32_t k = 0; k < src.frameCount; ++k, ++kf){
 			const int16_t *v = (const int16_t *)(frames + k * stride);
-			kf->rot[0] = v[0];
-			kf->rot[1] = v[1];
-			kf->rot[2] = v[2];
-			kf->rot[3] = v[3];
-			kf->deltaTime = v[4];
+			kf->rotation.x = v[0]*rotScale;
+			kf->rotation.y = v[1]*rotScale;
+			kf->rotation.z = v[2]*rotScale;
+			kf->rotation.w = v[3]*rotScale;
+			kf->deltaTime = v[4]*timeScale;
 		}
 	}
 	return true;
@@ -62,7 +69,17 @@ static bool FillSequence(CAnimBlendSequence &seq, const Anp3Sequence &src)
 bool LoadBrAnimationFile(const char *name)
 {
 	std::vector<uint8_t> raw;
-	if(!GetCatalog().Read(name, raw)){
+	bool found = GetCatalog().Read(name, raw);
+	if(!found){
+		// Некоторые архивы хранят член без расширения - пробуем и такой
+		// вариант, прежде чем считать файл потерянным.
+		std::string stem(name);
+		if(stem.size() > 4 && stem.compare(stem.size() - 4, 4, ".ani") == 0){
+			stem.resize(stem.size() - 4);
+			found = GetCatalog().Read(stem.c_str(), raw);
+		}
+	}
+	if(!found){
 		BRLOG("animation %s not found in catalog", name);
 		return false;
 	}
@@ -73,7 +90,6 @@ bool LoadBrAnimationFile(const char *name)
 	}
 	if(file.animations.empty())
 		return false;
-
 	// Регистрируем блок анимаций. Имена блоков в BR совпадают с GTA3
 	// ("ped", "van", "bikes", ...), поэтому ассоциации движка находят их.
 	const int blockIndex = CAnimManager::RegisterAnimBlockChecked(file.block);
@@ -82,11 +98,24 @@ bool LoadBrAnimationFile(const char *name)
 		return false;
 	}
 
-	// Сколько иерархий нужно: по одной на анимацию в файле.
-	const int32 first = CAnimManager::AllocateAnimations((int32)file.animations.size());
-	if(first < 0){
-		BRLOG("animation %s: animation pool is full", name);
-		return false;
+	// Один блок может лежать в нескольких файлах (SM_MelnRot_A): тогда
+	// анимации дописываются в конец уже загруженных.
+	int32 first = 0;
+	const int32 already = CAnimManager::GetAnimationBlockNumAnims(blockIndex);
+	if(already > 0){
+		first = CAnimManager::AllocateAnimations((int32)file.animations.size());
+		if(first < 0){
+			BRLOG("animation %s: animation pool is full", name);
+			return false;
+		}
+		first = CAnimManager::GetAnimationBlockFirstIndex(blockIndex) + already;
+		CAnimManager::SetAnimationBlockInfo(blockIndex, first - already, already + (int32)file.animations.size());
+	}else{
+		first = CAnimManager::AllocateAnimations((int32)file.animations.size());
+		if(first < 0){
+			BRLOG("animation %s: animation pool is full", name);
+			return false;
+		}
 	}
 
 	size_t tracks = 0;
@@ -97,7 +126,7 @@ bool LoadBrAnimationFile(const char *name)
 		hier->SetName((char *)src.name);
 		hier->sequences = new CAnimBlendSequence[src.sequences.size()];
 		hier->numSequences = (int16)src.sequences.size();
-		hier->compressed = true;
+		hier->compressed = false;
 		hier->keepCompressed = false;
 		for(size_t s = 0; s < src.sequences.size(); ++s){
 			if(!FillSequence(hier->sequences[s], src.sequences[s])){
@@ -106,9 +135,9 @@ bool LoadBrAnimationFile(const char *name)
 			}
 			++tracks;
 		}
-		// Длительность считается по сжатым кадрам: движок распакует их
-		// позже, но totalLength нужен уже сейчас.
-		hier->CalcTotalTimeCompressed();
+		// Движок читает несжатые кадры, поэтому и длительность считаем по ним.
+		hier->RemoveQuaternionFlips();
+		hier->CalcTotalTime();
 	}
 
 	CAnimManager::SetAnimationBlockInfo(blockIndex, first, (int32)file.animations.size());
@@ -131,13 +160,15 @@ int LoadBrAnimations()
 			continue;
 		if(member.compare(member.size() - 4, 4, ".ani") != 0)
 			continue;
-		std::string stem = member.substr(0, member.size() - 4);
-		if(LoadBrAnimationFile(stem.c_str()))
+		// Имя члена архива содержит расширение: "ped.ani". Каталог ищет
+		// члены по имени без учёта регистра, но с точным расширением.
+		if(LoadBrAnimationFile(member.c_str()))
 			++loaded;
 		else
 			++skipped;
 	}
-	BRLOG("loaded %d BR animation files (%d skipped)", loaded, skipped);
+	BRLOG("loaded %d BR animation files (%d skipped), blocks=%d anims=%d",
+	      loaded, skipped, CAnimManager::GetNumAnimBlocks(), CAnimManager::GetNumAnimations());
 	return loaded;
 }
 

@@ -24,6 +24,7 @@
 #include "Replay.h"
 #include "Coronas.h"
 #include "SaveBuf.h"
+#include "ModelInfo.h"
 
 #ifdef COMPATIBLE_SAVES
 #define SCRIPTPATHS_SAVE_SIZE 0x9C
@@ -928,7 +929,12 @@ CEscalator::AddThisOne(CVector pos0, CVector pos1, CVector pos2, CVector pos3, b
 	m_pos2 = pos2;
 	m_pos3 = pos3;
 
-	float escalatorStepHeight = CModelInfo::GetColModel(MI_ESCALATORSTEP)->boundingBox.max.z;
+	// The escalator step model belongs to the vanilla GTA3 world. Black
+	// Russia has no such model, so the collision model lookup can fail and
+	// the height has to default to zero.
+	float escalatorStepHeight = 0.0f;
+	if (CColModel *colModel = CModelInfo::GetColModel(MI_ESCALATORSTEP))
+		escalatorStepHeight = colModel->boundingBox.max.z;
 	m_pos0.z -= escalatorStepHeight;
 	m_pos1.z -= escalatorStepHeight;
 	m_pos2.z -= escalatorStepHeight;

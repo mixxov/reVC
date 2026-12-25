@@ -980,7 +980,10 @@ CAnimManager::Initialise(void)
 	// Black Russia keeps its animations in br_anim.bpc in the ANP3 format.
 	// They have to be in place before the model infos convert their
 	// animation file names into block indices, so load them here.
+	BRLOGI("BRTRACE", "CAnimManager::Initialise: loading BR animations");
 	br::LoadBrAnimations();
+	BRLOGI("BRTRACE", "CAnimManager::Initialise: %d blocks, %d animations",
+	       ms_numAnimBlocks, ms_numAnimations);
 #endif
 }
 

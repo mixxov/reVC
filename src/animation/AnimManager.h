@@ -157,6 +157,14 @@ public:
 	// Registers a new animation block (or returns the existing one).
 	static int32 RegisterAnimBlockChecked(const char *name);
 	static void SetAnimationBlockInfo(int32 block, int32 firstIndex, int32 numAnims);
+	// Number of animations already stored in a block, and the index of the
+	// first one. Needed when one block is spread over several files.
+	static int32 GetAnimationBlockNumAnims(int32 block) {
+		return (block < 0 || block >= NUMANIMBLOCKS) ? 0 : ms_aAnimBlocks[block].numAnims;
+	}
+	static int32 GetAnimationBlockFirstIndex(int32 block) {
+		return (block < 0 || block >= NUMANIMBLOCKS) ? 0 : ms_aAnimBlocks[block].firstIndex;
+	}
 };
 
 #endif // __GTA_ANIMMANAGER_H__

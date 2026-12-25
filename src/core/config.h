@@ -18,7 +18,13 @@ enum Config {
 	MAX_CDIMAGES = 8, // additional cdimages
 	MAX_CDCHANNELS = 5,
 
+#ifdef BR_ASSETS
+	// Black Russia uses much higher model ids than the vanilla game: the
+	// peds.ide goes up to 19902, so 6500 slots would drop 256 peds.
+	MODELINFOSIZE = 20480,
+#else
 	MODELINFOSIZE = 6500,	// 4900 on PS2
+#endif
 	TXDSTORESIZE = 1385,
 	COLSTORESIZE = 31,
 	EXTRADIRSIZE = 256,

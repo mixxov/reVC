@@ -37,10 +37,16 @@ public:
 
 	static CBaseModelInfo *GetModelInfo(const char *name, int *id);
 	static CBaseModelInfo *GetModelInfo(int id){
+		if (id < 0 || id >= MODELINFOSIZE)
+			return nil;
 		return ms_modelInfoPtrs[id];
 	}
 	static CBaseModelInfo *GetModelInfo(const char *name, int minIndex, int maxIndex);
 	static CColModel *GetColModel(int id){
+		// Black Russia does not ship every vanilla model, so the model info
+		// slot can be empty. Return nil instead of dereferencing it.
+		if (id < 0 || id >= MODELINFOSIZE || ms_modelInfoPtrs[id] == nil)
+			return nil;
 		return ms_modelInfoPtrs[id]->GetColModel();
 	}
 
