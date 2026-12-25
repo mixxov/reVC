@@ -111,6 +111,14 @@ target_compile_definitions(librw
         "RW_${LIBRW_PLATFORM}"
 )
 
+# Debug info on Android: the crash reports of the phone name the function
+# and the line of the crash, but the line is only of use when the library
+# carries the line table of the debug build. The library is not changed,
+# only the flag of the compiler.
+if(ANDROID)
+    target_compile_options(librw PRIVATE -g)
+endif()
+
 if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" OR CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
     target_link_libraries(librw
         PRIVATE

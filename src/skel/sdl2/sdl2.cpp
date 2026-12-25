@@ -41,6 +41,10 @@ extern char* StorageRootBuffer;
 #include "br_catalog.h"
 #endif
 
+#if defined(RW_GL3)
+#include "src/gl/rwgl3shader.h"
+#endif
+
 #define MAX_SUBSYSTEMS		(16)
 
 rw::EngineOpenParams openParams;
@@ -1475,6 +1479,21 @@ main(int argc, char *argv[])
     // smoke parse of arrow.mod so the first launch logs whether the new asset
     // pipeline is readable at all.
     br::InitFromStorage();
+#endif
+
+#if defined(RW_GL3)
+    // The uniforms of the shaders are registered by the graphics library
+    // when the engine starts. The registry is printed here, because a
+    // uniform that is registered twice with a different type stops the
+    // game on the spot, and the name of the uniform is the only thing
+    // that says which one it was.
+    BRLOGI("BRTRACE", "uniforms before the engine starts: %d",
+           (int)rw::gl3::uniformRegistry.numUniforms);
+    for(int32 i = 0; i < rw::gl3::uniformRegistry.numUniforms; i++) {
+        const rw::gl3::Uniform &u = rw::gl3::uniformRegistry.uniforms[i];
+        BRLOGI("BRTRACE", "  uniform %d: %s type=%d num=%d",
+               (int)i, u.name ? u.name : "(null)", (int)u.type, (int)u.num);
+    }
 #endif
 
     /*

@@ -12,6 +12,7 @@
 #include "crossplatform.h"
 
 #include "FileMgr.h"
+#include "br_root.h"
 
 const char *_psGetUserFilesFolder();
 
@@ -391,10 +392,23 @@ char CFileMgr::ms_dirName[FILEMGR_PATH_SIZE];
 void
 CFileMgr::Initialise(void)
 {
-#if defined(ANDROID) || defined(_WIN32)
+#if defined(ANDROID)
 	// The launcher (and the desktop --dir switch) points the game at the data
 	// folder through STORAGE_ROOT. When it is set, use it as the root instead
 	// of the current directory.
+	//
+	// The cache of Black Russia is the whole game, and its data files (the
+	// placement lists, the objects, the handling) are ordinary files in the
+	// data folder of the cache. So the root has to be a folder that holds
+	// the cache: the one the launcher points at, or the one the cache is
+	// found in when the player keeps it on the memory card.
+	const char *root = br::FindCacheRoot();
+	if(root != nil && *root != '\0') {
+		strcpy(ms_rootDirName, root);
+		strcat(ms_rootDirName, "/");
+		debug("Storage root: %s\n", ms_rootDirName);
+	}
+#elif defined(_WIN32)
 	if(getenv("STORAGE_ROOT") != NULL) {
 		strcpy(ms_rootDirName, getenv("STORAGE_ROOT"));
 		strcat(ms_rootDirName, "/");

@@ -203,6 +203,10 @@ if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" OR CMAKE_CXX_COMPILER_ID STREQUAL "Clang
                 -std=c++11
                 -fno-strict-aliasing
                 -fexceptions
+                # Debug info: the crash reports of the phone name the line of
+                # the crash, and the line is only of use when the library
+                # carries the line table.
+                -g
                 -Wcast-align
                 -Wuninitialized
                 -Winit-self

@@ -8,6 +8,7 @@
 #include "br_fs.h"
 #include "br_log.h"
 #include "br_mod.h"
+#include "br_root.h"
 
 namespace br {
 
@@ -133,27 +134,15 @@ bool InitFromStorage()
 {
 	Catalog &cat = GetCatalog();
 
-	// Candidate roots, in priority order:
-	//  1) STORAGE_ROOT — set by --dir (launcher) or REVC.setGamePath (JNI);
-	//  2) the classic VC game folder on external storage;
-	//  3) the app-private files dir, where the BR cache usually lives.
-	// The launcher does not always pass --dir, so the fallbacks matter: without
-	// them the loader would silently find nothing and every .mod lookup fails.
-	static const char *const kFallbackRoots[] = {
-		"/sdcard/reVC",
-		"/sdcard/Android/data/com.revc.game/files",
-		"/sdcard/files",
-	};
+	// The folder that holds the cache of Black Russia. The file manager
+	// asks the same question and gets the same answer, so the models of
+	// the city and the data files of the cache always come out of one
+	// folder.
+	const char *root = br::FindCacheRoot();
+
 	int n = 0;
-	if (const char *root = getenv("STORAGE_ROOT")) {
-		if (root && *root)
-			n = cat.Init(root);
-	}
-	for (const char *fallback : kFallbackRoots) {
-		if (n > 0)
-			break;
-		n = cat.Init(fallback);
-	}
+	if (root && *root)
+		n = cat.Init(root);
 #if !defined(ANDROID)
 	// Desktop: the game folder is the working directory, and the cache may
 	// also sit next to the executable (a portable install). Try both, but
@@ -165,8 +154,8 @@ bool InitFromStorage()
 	}
 #endif
 	if (n == 0) {
-		BRLOG("no .bpc archives found (STORAGE_ROOT=%s, fallbacks tried)",
-		      getenv("STORAGE_ROOT") ? getenv("STORAGE_ROOT") : "(unset)");
+		BRLOG("no .bpc archives found (root=%s, fallbacks tried)",
+		      root ? root : "(unset)");
 		return false;
 	}
 	cat.DumpStats();
