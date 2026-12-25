@@ -32,6 +32,12 @@ target_link_libraries(${EXECUTABLE} PRIVATE
     Threads::Threads
 )
 
+if(WIN32)
+    # dbghelp resolves the names of the functions in the crash report, so
+    # the report says where the game died instead of only listing offsets.
+    target_link_libraries(${EXECUTABLE} PRIVATE dbghelp)
+endif()
+
 if(ANDROID)
     target_link_libraries(${EXECUTABLE} PRIVATE
             log

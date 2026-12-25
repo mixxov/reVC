@@ -28,9 +28,63 @@
 
 #ifdef _WIN32
 #include <windows.h>
+#include <dbghelp.h>
 #endif
 
 namespace {
+
+#ifdef _WIN32
+// The name of the function a frame belongs to makes the report readable:
+// the offsets alone only tell that the game crashed somewhere in itself.
+class Symbols
+{
+public:
+	Symbols()
+	{
+		if (!SymInitialize(GetCurrentProcess(), nullptr, TRUE))
+			return;
+		SymSetOptions(SYMOPT_LOAD_LINES | SYMOPT_UNDNAME);
+		char exe[MAX_PATH] = {0};
+		GetModuleFileNameA(nullptr, exe, MAX_PATH - 1);
+		DWORD64 base = SymLoadModuleEx(nullptr, exe, nullptr, nullptr, 0, nullptr, 0);
+		if (!base) {
+			SymCleanup();
+			return;
+		}
+		// The debug information sits next to the executable.
+		char pdb[MAX_PATH] = {0};
+		strncpy(pdb, exe, MAX_PATH - 1);
+		char *dot = strrchr(pdb, '.');
+		if (dot) {
+			strcpy(dot, ".pdb");
+			SymLoadModuleEx(nullptr, nullptr, pdb, base, 0, nullptr, 0);
+		}
+		m_ready = true;
+	}
+	~Symbols()
+	{
+		if (m_ready)
+			SymCleanup();
+	}
+	// The name is written into the buffer the caller owns, and the buffer
+	// has to be big enough for the symbol header as well.
+	bool Name(void *address, char *out, size_t size)
+	{
+		if (!m_ready || !address || size < sizeof(SYMBOL_INFO))
+			return false;
+		memset(out, 0, size);
+		SYMBOL_INFO *info = (SYMBOL_INFO *)out;
+		info->SizeOfStruct = sizeof(SYMBOL_INFO);
+		info->MaxNameLen = (DWORD)(size - sizeof(SYMBOL_INFO));
+		DWORD64 displacement = 0;
+		if (!SymFromAddr(GetCurrentProcess(), (DWORD64)address, &displacement, info))
+			return false;
+		return true;
+	}
+private:
+	bool m_ready = false;
+};
+#endif
 
 // Resolves an instruction address to "module.dll+0x1234".
 void PrintAddress(const char *label, void *address)
@@ -55,7 +109,6 @@ void PrintAddress(const char *label, void *address)
 	fprintf(stderr, "  %s %p\n", label, address);
 #endif
 }
-
 void PrintStack(const char *what)
 {
 	fprintf(stderr, "[CRASH] %s\n", what);
@@ -65,10 +118,16 @@ void PrintStack(const char *what)
 	void *frames[24];
 	const WORD count = CaptureStackBackTrace(1, 24, frames, nil);
 	fprintf(stderr, "[CRASH]   %u frames\n", (unsigned)count);
+	Symbols symbols;
 	for (WORD i = 0; i < count; ++i) {
 		char label[32];
 		snprintf(label, sizeof(label), "#%02u", (unsigned)i);
 		PrintAddress(label, frames[i]);
+#ifdef _WIN32
+		char name[512];
+		if (symbols.Name(frames[i], name, sizeof(name)))
+			fprintf(stderr, "        %s\n", name);
+#endif
 	}
 #else
 	fprintf(stderr, "[CRASH]   (no backtrace on this platform)\n");
