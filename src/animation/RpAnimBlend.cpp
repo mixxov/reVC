@@ -96,7 +96,9 @@ RpAnimBlendClumpRemoveAllAssociations(RpClump *clump)
 void
 RpAnimBlendClumpRemoveAssociations(RpClump *clump, uint32 mask)
 {
+	if(!clump) return;
 	CAnimBlendClumpData *clumpData = *RPANIMBLENDCLUMPDATA(clump);
+	if(!clumpData) return;
 	CAnimBlendLink *next;
 	for(CAnimBlendLink *link = clumpData->link.next; link; link = next){
 		next = link->next;

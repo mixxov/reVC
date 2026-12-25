@@ -115,6 +115,7 @@ public:
 	void DeleteRwObject(void);
 	RwObject *CreateInstance(void);
 	void SetClump(RpClump *);
+	virtual RpClump *EnsureBrClump(void);
 	void SetAnimFile(const char *file);
 	void ConvertAnimFileIndex(void);
 	int GetAnimFileIndex(void) { return m_animFileIndex; }

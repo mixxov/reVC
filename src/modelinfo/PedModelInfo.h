@@ -46,6 +46,8 @@ public:
 	void DeleteRwObject(void);
 	void SetClump(RpClump *);
 
+	virtual RpClump *EnsureBrClump(void);
+
 	void CreateHitColModelSkinned(RpClump *clump);
 	CColModel *GetHitColModel(void) { return m_hitColModel; }
 	CColModel *AnimatePedColModelSkinned(RpClump *clump);

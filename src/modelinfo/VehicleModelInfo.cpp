@@ -20,6 +20,26 @@
 #include "ModelIndices.h"
 #include "ModelInfo.h"
 #include "custompipes.h"
+#if BR_ASSETS
+#include "br_bridge.h"
+#include "br_log.h"
+#endif
+
+// The vehicle meshes of Black Russia live in the .bpc cache as .mod files,
+// so there is no .dff to stream in. Take the mesh from the cache the first
+// time the vehicle is used.
+RpClump*
+CVehicleModelInfo::EnsureBrClump(void)
+{
+#if BR_ASSETS
+	char member[32];
+	snprintf(member, sizeof(member), "%s.mod", GetModelName());
+	RpClump *clump = br::LoadVehicleClump(member);
+	if(clump)
+		return clump;
+#endif
+	return nil;
+}
 
 int8 CVehicleModelInfo::ms_compsToUse[2] = { -2, -2 };
 int8 CVehicleModelInfo::ms_compsUsed[2];

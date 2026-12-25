@@ -36,9 +36,12 @@ public:
 	static void RemoveTxd(int slot);
 
 	static TxdDef *GetSlot(int slot) {
-		assert(slot >= 0);
-		assert(ms_pTxdPool);
-		assert(slot < ms_pTxdPool->GetSize());
+		// A model may have no texture dictionary at all (the Black Russia
+		// content does not name one for every model), and the slot of a
+		// model that was never set is -1. The asserts are compiled out in
+		// the release build, so check here.
+		if(slot < 0 || ms_pTxdPool == nil || slot >= ms_pTxdPool->GetSize())
+			return nil;
 		return ms_pTxdPool->GetSlot(slot);
 	}
 	static bool isTxdLoaded(int slot);

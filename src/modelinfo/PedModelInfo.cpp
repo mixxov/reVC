@@ -9,6 +9,26 @@
 #include "VisibilityPlugins.h"
 #include "ModelInfo.h"
 #include "custompipes.h"
+#if BR_ASSETS
+#include "br_bridge.h"
+#include "br_log.h"
+#endif
+
+// The ped meshes of Black Russia live in the .bpc cache as .mod files, so
+// there is no .dff to stream in. Take the mesh from the cache the first
+// time the ped is used.
+RpClump*
+CPedModelInfo::EnsureBrClump(void)
+{
+#if BR_ASSETS
+	char member[32];
+	snprintf(member, sizeof(member), "%s.mod", GetModelName());
+	RpClump *clump = br::LoadPedClump(member);
+	if(clump)
+		return clump;
+#endif
+	return nil;
+}
 
 void
 CPedModelInfo::DeleteRwObject(void)

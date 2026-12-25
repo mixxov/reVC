@@ -60,6 +60,7 @@ void
 CTxdStore::RemoveTxdSlot(int slot)
 {
 	TxdDef *def = GetSlot(slot);
+	if(!def) return;
 	if(def->texDict)
 		RwTexDictionaryDestroy(def->texDict);
 	ms_pTxdPool->Delete(def);
@@ -80,7 +81,8 @@ CTxdStore::FindTxdSlot(const char *name)
 char*
 CTxdStore::GetTxdName(int slot)
 {
-	return GetSlot(slot)->name;
+	TxdDef *def = GetSlot(slot);
+	return def ? def->name : (char*)"";
 }
 
 void
@@ -99,38 +101,45 @@ CTxdStore::PopCurrentTxd(void)
 void
 CTxdStore::SetCurrentTxd(int slot)
 {
-	RwTexDictionarySetCurrent(GetSlot(slot)->texDict);
+	TxdDef *def = GetSlot(slot);
+	RwTexDictionarySetCurrent(def ? def->texDict : nil);
 }
 
 void
 CTxdStore::Create(int slot)
 {
-	GetSlot(slot)->texDict = RwTexDictionaryCreate();
+	TxdDef *def = GetSlot(slot);
+	if(def) def->texDict = RwTexDictionaryCreate();
 }
 
 int
 CTxdStore::GetNumRefs(int slot)
 {
-	return GetSlot(slot)->refCount;
+	TxdDef *def = GetSlot(slot);
+	return def ? def->refCount : 0;
 }
 
 void
 CTxdStore::AddRef(int slot)
 {
-	GetSlot(slot)->refCount++;
+	TxdDef *def = GetSlot(slot);
+	if(def) def->refCount++;
 }
 
 void
 CTxdStore::RemoveRef(int slot)
 {
-	if(--GetSlot(slot)->refCount <= 0)
+	TxdDef *def = GetSlot(slot);
+	if(!def) return;
+	if(--def->refCount <= 0)
 		CStreaming::RemoveTxd(slot);
 }
 
 void
 CTxdStore::RemoveRefWithoutDelete(int slot)
 {
-	GetSlot(slot)->refCount--;
+	TxdDef *def = GetSlot(slot);
+	if(def) def->refCount--;
 }
 
 bool
@@ -193,6 +202,7 @@ bool
 CTxdStore::FinishLoadTxd(int slot, RwStream *stream)
 {
 	TxdDef *def = GetSlot(slot);
+	if(!def) return false;
 	def->texDict = RwTexDictionaryGtaStreamRead2(stream, def->texDict);
 	return def->texDict != nil;
 }
@@ -201,6 +211,7 @@ void
 CTxdStore::RemoveTxd(int slot)
 {
 	TxdDef *def = GetSlot(slot);
+	if(!def) return;
 	if(def->texDict)
 		RwTexDictionaryDestroy(def->texDict);
 	def->texDict = nil;

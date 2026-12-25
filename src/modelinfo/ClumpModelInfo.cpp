@@ -6,6 +6,10 @@
 #include "VisibilityPlugins.h"
 #include "ModelInfo.h"
 #include "AnimManager.h"
+#if BR_ASSETS
+#include "br_bridge.h"
+#include "br_log.h"
+#endif
 
 void
 CClumpModelInfo::DeleteRwObject(void)
@@ -29,6 +33,15 @@ SetHierarchyForSkinAtomic(RpAtomic *atomic, void *data)
 RwObject*
 CClumpModelInfo::CreateInstance(void)
 {
+	if(m_clump == nil){
+		// The mesh was not streamed in (Black Russia has no .dff files),
+		// so take it from the .bpc cache instead.
+		RpClump *brClump = EnsureBrClump();
+		if(brClump){
+			SetClump(brClump);
+			BRLOG("BRPED","model %s: mesh loaded from the cache", GetModelName());
+		}
+	}
 	if(m_clump == nil)
 		return nil;
 	RpClump *clone = RpClumpClone(m_clump);

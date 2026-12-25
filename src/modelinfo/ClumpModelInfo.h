@@ -44,6 +44,11 @@ public:
 	RwObject *CreateInstance(RwMatrix *);
 	RwObject *GetRwObject(void) { return (RwObject*)m_clump; }
 
+	// Black Russia keeps its meshes in .mod files inside the .bpc archives,
+	// so there is no .dff to stream in. The subclasses load the mesh from
+	// the cache when the model is used for the first time.
+	virtual RpClump *EnsureBrClump(void) { return nil; }
+
 	virtual void SetClump(RpClump *);
 	virtual void SetAnimFile(const char *file);
 	virtual void ConvertAnimFileIndex(void);
