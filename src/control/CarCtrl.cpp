@@ -788,13 +788,17 @@ int32
 CCarCtrl::ChooseCarModel(int32 vehclass)
 {
 	int32 model = -1;
+	if(vehclass < 0 || vehclass >= TOTAL_CUSTOM_CLASSES)
+		return -1;
 	++NumRequestsOfCarRating[vehclass];
 	if (NumOfLoadedCarsOfRating[vehclass] == 0)
 		return -1;
 	int32 rnd = CGeneral::GetRandomNumberInRange(0, CarFreqArrays[vehclass][NumOfLoadedCarsOfRating[vehclass] - 1]);
 	int32 index = 0;
-	while (rnd > CarFreqArrays[vehclass][index])
+	while (index < NumOfLoadedCarsOfRating[vehclass] && rnd > CarFreqArrays[vehclass][index])
 		index++;
+	if(index >= NumOfLoadedCarsOfRating[vehclass])
+		index = NumOfLoadedCarsOfRating[vehclass] - 1;
 	assert(LoadedCarsArray[vehclass][index]);
 	return LoadedCarsArray[vehclass][index];
 }
@@ -802,6 +806,13 @@ CCarCtrl::ChooseCarModel(int32 vehclass)
 void
 CCarCtrl::AddToLoadedVehicleArray(int32 mi, int32 rating, int32 freq)
 {
+	// Same as AddToCarArray: the array is sized for the biggest class in
+	// the .ide file, and the loaded list is filled from that same class.
+	if(rating < 0 || rating >= TOTAL_CUSTOM_CLASSES ||
+	   NumOfLoadedCarsOfRating[rating] >= MAX_CAR_MODELS_IN_ARRAY){
+		BRLOGW("BRWORLD", "AddToLoadedVehicleArray: no room for model %d (class %d)", mi, rating);
+		return;
+	}
 	LoadedCarsArray[rating][NumOfLoadedCarsOfRating[rating]] = mi;
 	assert(mi >= 130);
 	CarFreqArrays[rating][NumOfLoadedCarsOfRating[rating]] = freq;
@@ -813,17 +824,21 @@ CCarCtrl::AddToLoadedVehicleArray(int32 mi, int32 rating, int32 freq)
 void
 CCarCtrl::RemoveFromLoadedVehicleArray(int mi, int32 rating)
 {
+	if(rating < 0 || rating >= TOTAL_CUSTOM_CLASSES)
+		return;
 	int index = 0;
-	while (LoadedCarsArray[rating][index] != -1) {
+	while (index < MAX_CAR_MODELS_IN_ARRAY && LoadedCarsArray[rating][index] != -1) {
 		if (LoadedCarsArray[rating][index] == mi)
 			break;
 		index++;
 	}
+	if(index >= MAX_CAR_MODELS_IN_ARRAY)
+		return;
 	assert(LoadedCarsArray[rating][index] == mi);
 	int32 freq = CarFreqArrays[rating][index];
 	if (index > 0)
 		freq -= CarFreqArrays[rating][index - 1];
-	while (LoadedCarsArray[rating][index + 1] != -1) {
+	while (index + 1 < MAX_CAR_MODELS_IN_ARRAY && LoadedCarsArray[rating][index + 1] != -1) {
 		LoadedCarsArray[rating][index] = LoadedCarsArray[rating][index + 1];
 		CarFreqArrays[rating][index] = CarFreqArrays[rating][index + 1] - freq;
 		index++;
