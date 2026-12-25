@@ -2399,6 +2399,11 @@ void PlayIntroMPEGs()
 int
 main(int argc, char *argv[])
 {
+	// The log is the only way to see what the Black Russia loader is doing,
+	// and a redirected stream is block buffered by default, so the tail of
+	// the log is lost when the game crashes. Write it out unbuffered.
+	setvbuf(stderr, NULL, _IONBF, 0);
+	setvbuf(stdout, NULL, _IONBF, 0);
 #ifdef __MWERKS__
 	mwInit(); // metrowerks initialisation
 #endif
