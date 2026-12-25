@@ -205,6 +205,14 @@ std::set<std::string> failed;
 CVector lastCentre;
 int lastArea = -1;
 
+// How many models were dropped and why. The city has thousands of models,
+// so the per-model warnings cannot be read in one screen.
+int rejectedNoClump = 0;
+int rejectedNoGeometry = 0;
+int rejectedNoSimpleSlot = 0;
+int rejectedNoFreeSlot = 0;
+int rejectedOutOfWorld = 0;
+
 int Cell(float x) { return int(floorf(x/100.0f)); }
 int CellKey(int x, int y) { return (x+64)*128+y+64; }
 
@@ -212,6 +220,7 @@ int LoadMapModel(const char *name)
 {
 	if(available.empty()){
 		BRLOGW("BRWORLD","model %s: no free model slot", name);
+		rejectedNoFreeSlot++;
 		return -1;
 	}
 	int slot = available.back();
@@ -221,12 +230,14 @@ int LoadMapModel(const char *name)
 		RpClump *clump = br::LoadModAsClump(member);
 		if(!clump){
 			BRLOGW("BRWORLD","model %s: no clump", name);
+			rejectedNoClump++;
 			return -1;
 		}
 		RpAtomic *atomic = GetFirstAtomic(clump);
 		RpGeometry *geo = atomic ? RpAtomicGetGeometry(atomic) : nil;
 		if(!geo){
 			BRLOGW("BRWORLD","model %s: no geometry", name);
+			rejectedNoGeometry++;
 			RpClumpDestroy(clump);
 			return -1;
 		}
@@ -238,9 +249,9 @@ int LoadMapModel(const char *name)
 			strstr(name,"bush") || strstr(name,"spruce") || strstr(name,"Spruce");
 		CColModel *col = (geo && !foliage) ? TerrainCollision(geo) : nil;
 		if(!foliage && !col){
-			BRLOGW("BRWORLD","model %s: no collision", name);
-			RpClumpDestroy(clump);
-			return -1;
+			// A block without a collision mesh is still worth showing: the city
+			// has to appear even where the collision could not be built.
+			BRLOGW("BRWORLD","no collision for %s", name);
 		}
 		if(!col){
 			// Keep an empty colmodel so collision call-sites deref safely.
@@ -275,6 +286,7 @@ int LoadMapModel(const char *name)
 		if(!mi) mi = CModelInfo::AddSimpleModel(slot);
 		if(!mi){
 			BRLOGW("BRWORLD","model %s: no room for a simple model (slot %d)", name, slot);
+			rejectedNoSimpleSlot++;
 			delete col; RpClumpDestroy(clump);
 			return -1;
 		}
@@ -433,6 +445,12 @@ void CFileLoader::StreamBrWorld(const CVector &pos, int area, bool initial)
 {
 	if(cells.empty() || !(Abs(pos.x)<4000 && Abs(pos.y)<4000)) return;
 	auto distance = [&pos](const MapItem *m){ return (m->pos-pos).MagnitudeSqr(); };
+	// The Black Russia city is not centred on the spawn point: most of it
+	// lies far away from it. The first pass therefore has to cover the
+	// whole map, otherwise the player starts in an empty world and only
+	// the few objects around the spawn are ever there.
+	const float loadRadius = initial ? 4000.0f : 220.0f;
+	const float loadRadiusSqr = loadRadius * loadRadius;
 	if(initial || area!=lastArea || (pos-lastCentre).MagnitudeSqr()>144){
 		lastCentre=pos; lastArea=area;
 		pending.clear();
@@ -442,24 +460,33 @@ void CFileLoader::StreamBrWorld(const CVector &pos, int area, bool initial)
 			ReleaseMapItem(*m);
 			active[i]=active.back(); active.pop_back();
 		}
-		for(int x=Cell(pos.x-220);x<=Cell(pos.x+220);x++)
-			for(int y=Cell(pos.y-220);y<=Cell(pos.y+220);y++){
+		// The first pass collects the whole city, the later ones only the
+		// neighbourhood of the player.
+		int x0, x1, y0, y1;
+		if(initial){
+			x0 = -64; x1 = 64; y0 = -64; y1 = 64;
+		}else{
+			x0 = Cell(pos.x-220); x1 = Cell(pos.x+220);
+			y0 = Cell(pos.y-220); y1 = Cell(pos.y+220);
+		}
+		for(int x=x0;x<=x1;x++)
+			for(int y=y0;y<=y1;y++){
 				auto cell=cells.find(CellKey(x,y));
 				if(cell==cells.end()) continue;
 				for(auto &m : cell->second)
-					if(!m.entity && m.area==area && distance(&m)<220*220 && strncasecmp(m.name,"LOD",3) && !failed.count(m.name))
+					if(!m.entity && m.area==area && distance(&m)<loadRadiusSqr && strncasecmp(m.name,"LOD",3) && !failed.count(m.name))
 						pending.push_back(&m);
 			}
 		std::sort(pending.begin(),pending.end(),[&](MapItem *a,MapItem *b){ return distance(a)>distance(b); });
 	}
-	int budget=initial ? 64 : 1;
-	for(int n=0; !pending.empty() && budget && n<128; ++n){
+	int budget=initial ? 512 : 1;
+	for(int n=0; !pending.empty() && budget && n<(initial ? 4096 : 128); ++n){
 		MapItem &m=*pending.back();
-		if(initial && distance(&m)>110*110) break;
+		if(distance(&m)>loadRadius*loadRadius) break;
 		pending.pop_back();
 		if(failed.count(m.name)) continue;
 		if(!models.count(m.name)){
-			if(available.empty() || models.size()>=512) continue;
+			if(available.empty() || models.size()>=2048) continue;
 			--budget;
 			int slot=LoadMapModel(m.name);
 			if(slot<0){ failed.insert(m.name); continue; }
@@ -477,12 +504,18 @@ void CFileLoader::StreamBrWorld(const CVector &pos, int area, bool initial)
 		b->m_area=area;
 		b->m_level=CTheZones::GetLevelFromPosition(&b->GetPosition());
 		CRect rect=b->GetBoundRect();
-		if(rect.left<WORLD_MIN_X || rect.right>=WORLD_MAX_X || rect.top<WORLD_MIN_Y || rect.bottom>=WORLD_MAX_Y){ delete b; continue; }
+		if(rect.left<WORLD_MIN_X || rect.right>=WORLD_MAX_X || rect.top<WORLD_MIN_Y || rect.bottom>=WORLD_MAX_Y){ delete b; rejectedOutOfWorld++; continue; }
 		CWorld::Add(b);
 		m.entity=b; ++model.users; active.push_back(&m);
 	}
 	if(initial || (pending.empty() && !budget)){
-		BRLOGI("BRWORLD","active=%d meshes=%d pending=%d failed=%d",int(active.size()),int(models.size()),int(pending.size()),int(failed.size()));
+		BRLOGI("BRWORLD","active=%d meshes=%d pending=%d failed=%d",
+			int(active.size()),int(models.size()),int(pending.size()),int(failed.size()));
+		// The city has thousands of models, so the per-model warnings are
+		// impossible to read. One summary line tells how many models were
+		// dropped and why.
+		BRLOGI("BRWORLD","rejected: noClump=%d noGeometry=%d noSimpleSlot=%d noFreeSlot=%d outOfWorld=%d",
+			rejectedNoClump, rejectedNoGeometry, rejectedNoSimpleSlot, rejectedNoFreeSlot, rejectedOutOfWorld);
 		if(initial && models.empty()){
 			// Nothing loaded at all: name the first few models that failed so
 			// the reason can be found in the log.

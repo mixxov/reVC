@@ -20,9 +20,14 @@ bool ListDirectory(const std::string &dir,
 {
 	WIN32_FIND_DATAA data;
 	// The search pattern has to be built with the platform separator, and
-	// FindFirstFile does not like a trailing backslash.
+	// FindFirstFile does not like a trailing backslash. The storage root
+	// ends in a forward slash (it comes from STORAGE_ROOT), so the
+	// separators have to be normalised first.
 	std::string pattern = dir;
-	if (!pattern.empty() && (pattern[pattern.size() - 1] == '\\' || pattern[pattern.size() - 1] == '/'))
+	for (size_t i = 0; i < pattern.size(); ++i)
+		if (pattern[i] == '/')
+			pattern[i] = '\\';
+	while (!pattern.empty() && pattern[pattern.size() - 1] == '\\')
 		pattern.erase(pattern.size() - 1);
 	pattern += "\\*";
 
