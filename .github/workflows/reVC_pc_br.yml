@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - miami
+      - br-pc
   workflow_dispatch:
 
 env:
