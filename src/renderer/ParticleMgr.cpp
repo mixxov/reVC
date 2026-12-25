@@ -36,13 +36,23 @@ void cParticleSystemMgr::LoadParticleData()
 	char line[500];
 	char delims[4];
 
+	// The file has to end with ";the end", but a truncated or missing
+	// marker must not send the scanner past the end of the buffer.
+	const char *const buffEnd = (char *)work_buff + ARRAY_SIZE(work_buff) - 1;
+	bool foundEnd = false;
+
 	while ( true )
 	{
 		ASSERT(lineStart != nil);
 		ASSERT(lineEnd != nil);
 		
-		while ( *lineEnd != '\n' )
+		while ( *lineEnd != '\n' && lineEnd < buffEnd )
 			++lineEnd;
+		
+		if ( lineEnd >= buffEnd ) {
+			BRLOGW("PARTICLE", "particle.cfg: no ';the end' marker, stopping");
+			break;
+		}
 		
 		int32 lineLength = lineEnd - lineStart;
 #ifdef GTA_PS2
@@ -51,13 +61,15 @@ void cParticleSystemMgr::LoadParticleData()
 #endif
 		
 		ASSERT(lineLength < 500);
-
+		
 		strncpy(line, lineStart, lineLength);
 		
 		line[lineLength] = '\0';
 		
-		if ( !strcmp(line, ";the end") )
+		if ( !strcmp(line, ";the end") ) {
+			foundEnd = true;
 			break;
+		}
 		
 		if ( *line != ';' )
 		{
