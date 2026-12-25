@@ -730,12 +730,21 @@ int CTheScripts::ScriptToLoad = 0;
 int CTheScripts::OpenScript()
 {
 	CFileMgr::ChangeDir("\\");
+	int fd = 0;
 	switch (ScriptToLoad) {
-	case 0: return CFileMgr::OpenFile("data\\main.scm", "rb");
-	case 1: return CFileMgr::OpenFile("data\\freeroam_miami.scm", "rb");
-	case 2: return CFileMgr::OpenFile("data\\main_d.scm", "rb");
+	case 0: fd = CFileMgr::OpenFile("data\\main.scm", "rb"); break;
+	case 1: fd = CFileMgr::OpenFile("data\\freeroam_miami.scm", "rb"); break;
+	case 2: fd = CFileMgr::OpenFile("data\\main_d.scm", "rb"); break;
 	}
-	return CFileMgr::OpenFile("data\\main.scm", "rb");
+	if(fd == 0){
+		// Black Russia has no main.scm: the only script it ships is
+		// freeroam_miami.scm, which creates the player. Fall back to it
+		// instead of reading from a dead file handle.
+		fd = CFileMgr::OpenFile("data\\freeroam_miami.scm", "rb");
+		if(fd != 0)
+			BRLOGI("BRCACHE", "main.scm not found, using freeroam_miami.scm");
+	}
+	return fd;
 }
 #endif
 
@@ -763,6 +772,12 @@ void CTheScripts::Init()
 	CFileMgr::SetDir("data");
 	int mainf = CFileMgr::OpenFile("main.scm", "rb");
 #endif
+	if(mainf == 0){
+		// Without a script there is no player and the camera has nothing
+		// to follow, so the game cannot start.
+		BRLOGE("BRCACHE", "no script found, cannot start the game");
+		return;
+	}
 	CFileMgr::Read(mainf, (char*)ScriptSpace, SIZE_MAIN_SCRIPT);
 	CFileMgr::CloseFile(mainf);
 	CFileMgr::SetDir("");

@@ -267,6 +267,10 @@ CCamera::Process(void)
 		UpdateTargetEntity();
 	if(pTargetEntity == nil)
 		pTargetEntity = FindPlayerPed();
+	if(pTargetEntity == nil)
+		// No player ped yet: Black Russia creates it from the script, so
+		// there is nothing for the camera to follow.
+		return;
 	if(Cams[ActiveCam].CamTargetEntity == nil)
 		Cams[ActiveCam].CamTargetEntity = pTargetEntity;
 	if(Cams[(ActiveCam+1)%2].CamTargetEntity == nil)
@@ -1781,6 +1785,12 @@ CCamera::UpdateTargetEntity(void)
 {
 	bool enteringCar = false;
 	bool obbeCam = false;
+
+	// Without a player ped there is nothing to follow. Black Russia
+	// creates the player from its script, so before the script has run
+	// the camera must not touch the ped.
+	if(PLAYER == nil)
+		return;
 
 	m_bPlayerWasOnBike = false;
 	if(pTargetEntity && pTargetEntity->IsVehicle() && ((CVehicle*)pTargetEntity)->IsBike())
