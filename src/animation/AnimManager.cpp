@@ -1270,7 +1270,13 @@ CAnimManager::LoadAnimFile(const char *filename)
 {
 	RwStream *stream;
 	stream = RwStreamOpen(rwSTREAMFILENAME, rwSTREAMREAD, filename);
-	assert(stream);
+	if(!stream){
+		// Black Russia does not ship the GTA3 animation archives, so the
+		// file is simply missing. RwStreamRead() on a NULL stream is a
+		// null pointer dereference, so bail out here.
+		BRLOGW("BRCACHE", "animation file not found: %s", filename);
+		return;
+	}
 	LoadAnimFile(stream, true);
 	RwStreamClose(stream, nil);
 }
@@ -1279,6 +1285,15 @@ void
 CAnimManager::LoadAnimFile(RwStream *stream, bool compress, char (*uncompressedAnims)[32])
 {
 	#define ROUNDSIZE(x) if((x) & 3) (x) += 4 - ((x)&3)
+	// The chunk sizes come straight from the file, so they must not be
+	// trusted: reading more than the buffer holds would smash the stack.
+	#define READ_CHUNK(size) do { \
+		if((size) > sizeof(buf)){ \
+			BRLOGW("BRCACHE", "animation chunk too big: %u", (uint32)(size)); \
+			return; \
+		} \
+		RwStreamRead(stream, buf, (size)); \
+	} while (0)
 	struct IfpHeader {
 		char ident[4];
 		uint32 size;
@@ -1293,7 +1308,7 @@ CAnimManager::LoadAnimFile(RwStream *stream, bool compress, char (*uncompressedA
 	ROUNDSIZE(anpk.size);
 	RwStreamRead(stream, &info, sizeof(IfpHeader));
 	ROUNDSIZE(info.size);
-	RwStreamRead(stream, buf, info.size);
+	READ_CHUNK(info.size);
 	CAnimBlock *animBlock = GetAnimationBlock(buf+4);
 	if(animBlock){
 		if(animBlock->numAnims == 0){
@@ -1301,6 +1316,10 @@ CAnimManager::LoadAnimFile(RwStream *stream, bool compress, char (*uncompressedA
 			animBlock->firstIndex = ms_numAnimations;
 		}
 	}else{
+		if(ms_numAnimBlocks >= NUMANIMBLOCKS){
+			BRLOGW("BRCACHE", "too many animation blocks");
+			return;
+		}
 		animBlock = &ms_aAnimBlocks[ms_numAnimBlocks++];
 		strncpy(animBlock->name, buf+4, MAX_ANIMBLOCK_NAME);
 		animBlock->numAnims = *(int*)buf;
@@ -1312,13 +1331,16 @@ CAnimManager::LoadAnimFile(RwStream *stream, bool compress, char (*uncompressedA
 
 	int animIndex = animBlock->firstIndex;
 	for(j = 0; j < animBlock->numAnims; j++){
-		assert(animIndex < ARRAY_SIZE(ms_aAnimations));
+		if(animIndex >= ARRAY_SIZE(ms_aAnimations)){
+			BRLOGW("BRCACHE", "too many animations in block %s", animBlock->name);
+			break;
+		}
 		CAnimBlendHierarchy *hier = &ms_aAnimations[animIndex++];
 
 		// animation name
 		RwStreamRead(stream, &name, sizeof(IfpHeader));
 		ROUNDSIZE(name.size);
-		RwStreamRead(stream, buf, name.size);
+		READ_CHUNK(name.size);
 		hier->SetName(buf);
 
 #ifdef ANIM_COMPRESSION
@@ -1343,7 +1365,7 @@ CAnimManager::LoadAnimFile(RwStream *stream, bool compress, char (*uncompressedA
 		ROUNDSIZE(dgan.size);
 		RwStreamRead(stream, (char*)&info, sizeof(IfpHeader));
 		ROUNDSIZE(info.size);
-		RwStreamRead(stream, buf, info.size);
+		READ_CHUNK(info.size);
 		hier->numSequences = *(int*)buf;
 		hier->sequences = new CAnimBlendSequence[hier->numSequences];
 
@@ -1354,7 +1376,7 @@ CAnimManager::LoadAnimFile(RwStream *stream, bool compress, char (*uncompressedA
 			ROUNDSIZE(dgan.size);
 			RwStreamRead(stream, &anim, sizeof(IfpHeader));
 			ROUNDSIZE(anim.size);
-			RwStreamRead(stream, buf, anim.size);
+			READ_CHUNK(anim.size);
 			int numFrames = *(int*)(buf+28);
 			seq->SetName(buf);
 			if(anim.size == 44)
