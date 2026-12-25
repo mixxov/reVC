@@ -64,7 +64,7 @@ public:
 		char *dot = strrchr(pdb, '.');
 		if(dot){
 			strcpy(dot, ".pdb");
-			LoadModule(nullptr, nullptr, pdb, base, 0, nullptr, 0);
+			LoadModule(nullptr, nullptr, pdb, (PVOID)base, 0, nullptr, 0);
 		}
 		m_ready = true;
 	}
