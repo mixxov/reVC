@@ -195,18 +195,20 @@ CAnimBlendAssocGroup::CreateAssociations(const char *blockName, RpClump *clump, 
 	}
 	assocList = new CAnimBlendAssociation[numAssocs];
 
-	numAssociations = numAssocs;
+	// A clip may be missing: the animation blocks of Black Russia do not
+	// contain every name the vanilla definitions ask for. Only the clips
+	// that are there become an association, so the list is shorter than the
+	// definition and every entry of it is a real one.
+	numAssociations = 0;
 	for(i = 0; i < numAssocs; i++){
 		CAnimBlendHierarchy *hier = CAnimManager::GetAnimation(animNames[i], animBlock);
 		if(hier == nil){
-			// The block exists but does not contain this animation. The
-			// association stays without a hierarchy; every user of it has
-			// to check for that.
 			debug("ANIM: block %s has no animation %s\n", blockName, animNames[i]);
 			continue;
 		}
-		assocList[i].Init(clump, hier);
-		assocList[i].animId = firstAnimId + i;
-		assocList[i].groupId = groupId;
+		assocList[numAssociations].Init(clump, hier);
+		assocList[numAssociations].animId = firstAnimId + i;
+		assocList[numAssociations].groupId = groupId;
+		numAssociations++;
 	}
 }

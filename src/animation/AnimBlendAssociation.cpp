@@ -91,8 +91,14 @@ CAnimBlendAssociation::Init(RpClump *clump, CAnimBlendHierarchy *hier)
 			frame = RpAnimBlendClumpFindFrame(clump, seq->name);
 		else
 			frame = RpAnimBlendClumpFindBone(clump, seq->boneTag);
-		if(frame && seq->numFrames > 0)
-			nodes[frame - clumpData->frames].sequence = seq;
+		if(frame && seq->numFrames > 0){
+			// The animation can carry more bones than the skeleton has
+			// frames (Black Russia's clips don't always match the rig);
+			// writing past the end of the node array corrupted the heap.
+			int index = frame - clumpData->frames;
+			if(index >= 0 && index < numNodes)
+				nodes[index].sequence = seq;
+		}
 	}
 }
 
