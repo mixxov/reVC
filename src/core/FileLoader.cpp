@@ -7,6 +7,9 @@
 #include <algorithm>
 #include <unordered_map>
 #include <set>
+#include <string>
+#include <vector>
+#include <strings.h>
 #include "Pools.h"
 #endif
 #include "main.h"
@@ -425,7 +428,6 @@ void ReleaseMapItem(MapItem &item)
 	available.push_back(model.slot);
 	ms_nModelBytes -= model.bytes;
 	models.erase(item.name);
-}
 }
 
 // Gives the models back that were still in use when they were put back the
