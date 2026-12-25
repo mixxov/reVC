@@ -10,16 +10,23 @@
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission-sdk-23 android:name="android.permission.READ_MEDIA_AUDIO"/>
 
+    <!-- The cache of Black Russia is 2.4 GB and it lives on the memory card,
+         in a folder of another app. Copying it into the storage of this app
+         costs the player the space of the card twice and takes minutes on a
+         slow card, so the game reads it where it is. A phone that keeps the
+         files of the other apps to itself does not let an app do that
+         without the permission for all files, which the launcher asks for
+         once, at the start. -->
+    <uses-permission
+        android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
+        tools:ignore="ScopedStorage" />
     <uses-permission
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
-        android:maxSdkVersion="32"
         tools:ignore="ScopedStorage" />
     <uses-permission
         android:name="android.permission.READ_EXTERNAL_STORAGE"
-        android:maxSdkVersion="32" />
+        tools:ignore="ScopedStorage" />
 
-    <!-- Game files are imported via the system picker into app-owned storage;
-         no MANAGE_EXTERNAL_STORAGE permission is needed. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />

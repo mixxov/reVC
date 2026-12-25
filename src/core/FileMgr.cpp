@@ -407,6 +407,12 @@ CFileMgr::Initialise(void)
 		strcpy(ms_rootDirName, root);
 		strcat(ms_rootDirName, "/");
 		debug("Storage root: %s\n", ms_rootDirName);
+		// The names of the files of the game are given with the slash of
+		// Windows ("data\config.dat"), and the paths that are built out
+		// of them are relative to the folder the game is started in. So
+		// the game has to stand in the folder of the cache.
+		strcpy(ms_dirName, ms_rootDirName);
+		mychdir(ms_rootDirName);
 	}
 #elif defined(_WIN32)
 	if(getenv("STORAGE_ROOT") != NULL) {

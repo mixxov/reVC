@@ -4,8 +4,11 @@ import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.database.Cursor;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
 import android.provider.DocumentsContract;
+import android.provider.Settings;
 import android.widget.Button;
 import android.widget.TextView;
 
@@ -22,13 +25,33 @@ import java.io.OutputStream;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/** The launcher installs reVC's own data and imports the player's game files. */
+/**
+ * The launcher finds the cache of Black Russia, asks for the permission to
+ * read the memory card, and starts the game with the folder of the cache.
+ *
+ * The cache is 2.4 GB. It is not copied into the storage of this app: the
+ * game reads it where the player keeps it, which saves the space of the
+ * card and the minutes of the copy.
+ */
 public class MainActivity extends AppCompatActivity {
     private static final int CHOOSE_GAME_FOLDER = 1;
     private static final String[] DOCUMENT_COLUMNS = {
             DocumentsContract.Document.COLUMN_DOCUMENT_ID,
             DocumentsContract.Document.COLUMN_DISPLAY_NAME,
             DocumentsContract.Document.COLUMN_MIME_TYPE
+    };
+
+    /**
+     * The folders the cache of the city is looked for in. The first one is
+     * the folder of the launcher of the original game, the second one is
+     * the folder the player usually keeps it in, the third one is the
+     * storage of this app, where it is imported when the card is not
+     * readable.
+     */
+    private static final String[] CACHE_FOLDERS = {
+            "/sdcard/files",
+            "/sdcard/reVC",
+            "/sdcard/BlackRussia",
     };
 
     private final ExecutorService io = Executors.newSingleThreadExecutor();
@@ -46,8 +69,6 @@ public class MainActivity extends AppCompatActivity {
         status = findViewById(R.id.game_status);
         importButton = findViewById(R.id.import_game);
         playButton = findViewById(R.id.play_game);
-        gameRoot = getExternalFilesDir(null);
-        if (gameRoot == null) gameRoot = getFilesDir();
 
         importButton.setOnClickListener(view -> {
             Intent choose = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
@@ -55,7 +76,7 @@ public class MainActivity extends AppCompatActivity {
             startActivityForResult(choose, CHOOSE_GAME_FOLDER);
         });
         playButton.setOnClickListener(view -> {
-            if (!hasGameFiles()) {
+            if (gameRoot == null || !hasGameFiles(gameRoot)) {
                 status.setText(R.string.game_files_missing);
                 return;
             }
@@ -63,7 +84,70 @@ public class MainActivity extends AppCompatActivity {
             game.putExtra("revc.gameDir", gameRoot.getAbsolutePath());
             startActivity(game);
         });
-        runInBackground(() -> installSupportFiles());
+        runInBackground(this::prepare);
+    }
+
+    /**
+     * Finds the folder of the cache, asks for the permission to read the
+     * card if it is not there yet, and puts the files of reVC next to it.
+     */
+    private void prepare() throws IOException {
+        if (!hasAllFilesAccess()) {
+            requestAllFilesAccess();
+            // The permission is given by the player in a screen of the
+            // system, so the launcher comes back to life only later. Until
+            // then there is nothing to do here.
+            return;
+        }
+        File root = findCacheFolder();
+        if (root == null) {
+            File own = getExternalFilesDir(null);
+            if (own == null) own = getFilesDir();
+            if (!own.isDirectory() && !own.mkdirs())
+                throw new IOException("Cannot create " + own);
+            root = own;
+            gameRoot = root;
+            installSupportFiles(root);
+            return;
+        }
+        gameRoot = root;
+        // The cache of the city comes with the files of reVC in it: the
+        // script of the free walk, the fonts, the texts. They are only put
+        // in when one of them is missing, and never over what the cache
+        // has.
+        installMissingSupportFiles(root);
+    }
+
+    /**
+     * The permission for all files is what lets the game read the cache
+     * where the player keeps it. Without it the cache has to be imported
+     * into the storage of this app, which the player can still do with the
+     * button.
+     */
+    private boolean hasAllFilesAccess() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return true;
+        return Environment.isExternalStorageManager();
+    }
+
+    private void requestAllFilesAccess() {
+        Intent intent = new Intent(
+                Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                Uri.parse("package:" + getPackageName()));
+        try {
+            startActivity(intent);
+        } catch (android.content.ActivityNotFoundException e) {
+            startActivity(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        // The player comes back from the screen of the system where the
+        // permission for all files is given.
+        if (!hasAllFilesAccess()) return;
+        if (gameRoot != null) return;
+        runInBackground(this::prepare);
     }
 
     @Override
@@ -75,10 +159,11 @@ public class MainActivity extends AppCompatActivity {
         Uri tree = data.getData();
         runInBackground(() -> {
             importedFiles = 0;
-            importFolder(tree, DocumentsContract.getTreeDocumentId(tree), gameRoot, 0);
-            // The game's own data is copyrighted and not included in the APK;
-            // the small files in gamefiles/ are reVC replacements/extra files.
-            installSupportFiles();
+            File target = getExternalFilesDir(null);
+            if (target == null) target = getFilesDir();
+            importFolder(tree, DocumentsContract.getTreeDocumentId(tree), target, 0);
+            gameRoot = target;
+            installSupportFiles(target);
         });
     }
 
@@ -91,13 +176,11 @@ public class MainActivity extends AppCompatActivity {
         io.execute(() -> {
             String error = null;
             try {
-                if (!gameRoot.isDirectory() && !gameRoot.mkdirs())
-                    throw new IOException("Cannot create " + gameRoot);
                 job.run();
             } catch (IOException | SecurityException e) {
                 error = e.getMessage() == null ? e.toString() : e.getMessage();
             }
-            boolean ready = hasGameFiles();
+            boolean ready = gameRoot != null && hasGameFiles(gameRoot);
             String failure = error;
             runOnUiThread(() -> {
                 importButton.setEnabled(true);
@@ -146,14 +229,35 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    private void installSupportFiles() throws IOException {
-        installAssetDirectory("", gameRoot);
+    private void installSupportFiles(File target) throws IOException {
+        installAssetDirectory("", target);
+    }
+
+    /**
+     * Puts the files of reVC into the folder of the cache, but only the
+     * ones that are not there yet. The folder of the cache belongs to
+     * another app, so the files that cannot be written are not a reason
+     * to stop the launcher: the game reads the rest of them out of the
+     * cache itself.
+     */
+    private void installMissingSupportFiles(File target) {
+        try {
+            installSupportFiles(target);
+        } catch (IOException | SecurityException e) {
+            status.setText(getString(R.string.import_failed,
+                    e.getMessage() == null ? e.toString() : e.getMessage()));
+        }
     }
 
     private void installAssetDirectory(String assetPath, File target) throws IOException {
         String[] entries = getAssets().list(assetPath);
         if (entries == null) throw new IOException("Cannot list reVC support files");
         if (entries.length == 0) {
+            // The cache of the city has the files of reVC already, in the
+            // folders of its own. They are not written over: the cache is
+            // the player's, and the files of reVC are only a replacement
+            // for the ones that are missing.
+            if (target.exists() && target.length() > 0) return;
             try (InputStream input = getAssets().open(assetPath)) {
                 copyAtomically(input, target);
             }
@@ -195,22 +299,33 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    // The game needs the Black Russia cache and nothing else. The models of
-    // the city come out of the .bpc archives in the mesh folder, the
-    // textures out of the ones in the textures folder, and the data files
-    // (the placement lists, the objects, the handling) are ordinary files
-    // in the data folder.
-    //
-    // The game data of Vice City is not needed and is not asked for: the
-    // cache replaces it.
-    //
-    // The cache has to be in the folder of the app: a phone that keeps the
-    // files of the other apps to itself does not let the game read them
-    // from the card, so the cache is imported with the picker of the
-    // system.
-    private boolean hasGameFiles() {
-        return hasBrArchive(gameRoot, "mesh") || hasBrArchive(gameRoot, "textures") ||
-                hasBrArchive(gameRoot, "audio");
+    /**
+     * Looks for the folder of the cache in the folders it is kept in. The
+     * first folder that holds the archives of the city wins.
+     */
+    @Nullable
+    private static File findCacheFolder() {
+        for (String path : CACHE_FOLDERS) {
+            File folder = new File(path);
+            if (!folder.isDirectory()) continue;
+            if (hasGameFiles(folder)) return folder;
+        }
+        return null;
+    }
+
+    /**
+     * The game needs the Black Russia cache and nothing else. The models of
+     * the city come out of the .bpc archives in the mesh folder, the
+     * textures out of the ones in the textures folder, and the data files
+     * (the placement lists, the objects, the handling) are ordinary files
+     * in the data folder.
+     *
+     * The game data of Vice City is not needed and is not asked for: the
+     * cache replaces it.
+     */
+    private static boolean hasGameFiles(File root) {
+        return hasBrArchive(root, "mesh") || hasBrArchive(root, "textures") ||
+                hasBrArchive(root, "audio");
     }
 
     // Looks for an archive of the cache in the given folder. The name of the
