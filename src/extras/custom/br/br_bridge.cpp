@@ -137,7 +137,7 @@ struct FrameNameDump
 };
 
 // The name of a frame of the model is the name of the bone it belongs to.
-static void CollectFrameName(RwFrame *frame, void *data)
+static RwFrame *CollectFrameName(RwFrame *frame, void *data)
 {
 	FrameNameDump *dump = (FrameNameDump *)data;
 	const char *name = GetFrameNodeName(frame);
