@@ -9,6 +9,12 @@ namespace br {
 
 static RwTextureCallBackRead previousReader;
 
+// Upload statistics. The first few uploads are logged individually so the
+// start-up log shows that the BTX pipeline really works; afterwards only
+// the counters are reported.
+static unsigned uploadedTextures = 0;
+static unsigned failedTextures = 0;
+
 static bool Upload(RwRaster *ras, const uint8_t *data, const BtxInfo &info)
 {
 	using rw::gl3::Gl3Raster;
@@ -76,6 +82,7 @@ RwTexture *LoadBtxAsTexture(const char *name)
 		stem.resize(stem.size() - 4);
 	std::vector<uint8_t> raw;
 		if(!GetCatalog().Read((stem + ".btx").c_str(), raw)) {
+			failedTextures++;
 			BRLOG("%s.btx: not found in catalog", name);
 			return nullptr;
 		}
@@ -101,9 +108,9 @@ RwTexture *LoadBtxAsTexture(const char *name)
 	}
 	RwTextureSetName(tex, stem.substr(0, 31).c_str());
 	RwTextureSetFilterMode(tex, info.mipLevels > 1 ? rwFILTERLINEARMIPLINEAR : rwFILTERLINEAR);
+	uploadedTextures++;
 #ifdef DEBUG
-	static unsigned logged = 0;
-	if (logged++ < 24)
+	if (uploadedTextures <= 24)
 		BRLOG("%s: GL=0x%x %ux%u mips=%u block=%ux%u uploaded", name, info.glInternalFormat,
 		      info.width, info.height, info.mipLevels, info.astcBlockX, info.astcBlockY);
 #endif
@@ -143,6 +150,11 @@ void InstallTextureReader()
 		rw::Texture::readCB = ReadTexture;
 		BRLOG("reader active, GL=%s", (const char *)glGetString(GL_VERSION));
 	}
+}
+
+void LogTextureStats()
+{
+	BRLOG("textures: %u uploaded, %u not found", uploadedTextures, failedTextures);
 }
 
 void RestoreTextureReader()

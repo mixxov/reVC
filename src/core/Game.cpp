@@ -478,6 +478,9 @@ bool CGame::Initialise(const char* datFile)
 	BRLOGI("BRTRACE", "CGame::Initialise: levels loaded, calling LoadBrWorld");
 	CFileLoader::LoadBrWorld();
 	BRLOGI("BRTRACE", "CGame::Initialise: LoadBrWorld returned");
+#if defined(RW_GL3)
+	br::LogTextureStats();
+#endif
 #endif
 
 	LoadingScreen("Loading the Game", "Add Particles", nil);
