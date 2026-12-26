@@ -54,6 +54,11 @@ CHeli::CHeli(int32 id, uint8 CreatedBy)
 	int i;
 
 	CVehicleModelInfo *mi = (CVehicleModelInfo*)CModelInfo::GetModelInfo(id);
+	// Black Russia does not have every model of the vanilla game, so the
+	// model of a vehicle can be missing. Without a model there is no
+	// handling data either, and the first entry is used instead.
+	if(mi == nil)
+		mi = (CVehicleModelInfo*)CModelInfo::GetModelInfo(MI_LANDSTAL);
 	m_vehType = VEHICLE_TYPE_HELI;
 	pHandling = mod_HandlingManager.GetHandlingData((tVehicleType)mi->m_handlingId);
 	SetModelIndex(id);

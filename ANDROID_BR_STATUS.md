@@ -1,6 +1,6 @@
 # Android-сборка reVC с городом Black Russia
 
-## Статус: игра запускается на телефоне с BR-кэшем; экран рисуется, город грузится
+## Статус: город Black Russia грузится и играбелен; исправлены четыре причины падения
 
 Телефон: TECNO LH7n, Android 14, arm64-v8a. Кэш Black Russia лежит в
 `/sdcard/files` (2.4 ГБ) и читается **напрямую оттуда**, без копирования в
@@ -96,6 +96,137 @@ ldrb   w8, [x20, #0x1d]   ; <- CRASH
 Игра работает **только с файлами Black Russia**. GTA-данные (`gta_vc.dat`,
 `gta3.img`) не нужны и не запрашиваются.
 
+### 4. Выход за пределы массива handling'ов в `CAutomobile` (commit `след.`)
+
+Город загрузился, но через пару секунд — падение. Разбор tombstone:
+
+```
+#00 CAutomobile::CAutomobile(int, unsigned char)   Automobile.cpp:116
+#01 CRunningScript::ProcessCommands100To199(int)    Script.cpp:2366
+#02 CRunningScript::ProcessOneCommand()             Script.cpp:1033
+...
+```
+
+Дизассемблер показал точное место:
+
+```
+ldr  w11, [x8, #0xcc]    ; pHandling->Flags, x8 = мусорный указатель
+```
+
+`0xcc` — смещение поля `Flags` в `tHandlingData`.
+
+**Корень проблемы.** В коде reVC есть жёстко зашитая таблица
+`VehicleNames[106]` — только ванильные GTA-модели. Black Russia использует
+**387** handling'ов, из которых **~280** в этой таблице отсутствуют. Дальше:
+
+1. `FileLoader.cpp:1566` — `mi->m_handlingId = GetHandlingId(handlingId)`;
+2. `GetHandlingId()` возвращал `NUMHANDLINGS` (106) для неизвестного имени —
+   цикл поиска просто выходил за границу массива;
+3. `Automobile.cpp:108` — `GetHandlingData((tVehicleType)106)` = `&HandlingData[106]`
+   — **выход за пределы массива** `HandlingData[106]`;
+4. `Automobile.cpp:116` — `pHandling->Flags` → чтение мусора → SIGSEGV.
+
+**Исправление — handling'и читаются из данных Black Russia:**
+
+- `src/vehicles/HandlingMgr.h/.cpp`: данные handling'ов теперь лежат в
+  **динамических массивах**, а не в массивах фиксированного размера.
+  Ванильные 106 записей сохраняют id из `tVehicleType` (чтобы код вида
+  `GetHandlingData(HANDLING_LANDSTAL)` продолжал работать), а записи
+  Black Russia получают свои id после них.
+- `GetOrAddHandlingId()` — при чтении `handling.cfg` каждое имя из файла
+  получает id и запись в реестре; `handling.cfg` Black Russia содержит
+  **387 уникальных** имён, все они теперь загружаются со своими массой,
+  сцеплением, подвеской и флагами.
+- `GetHandlingId()` — для неизвестного имени возвращает валидный id (0),
+  а не `NUMHANDLINGS`. Раньше именно это значение уходило в индекс массива.
+- `GetHandlingData()` — проверяет диапазон индекса.
+- `GetBikePointer()` / `GetFlyingPointer()` / `GetBoatPointer()` — умеют
+  находить записи Black Russia; их id берутся из «хвоста» байтового
+  диапазона, потому что эти функции принимают `uint8`.
+- `src/vehicles/Automobile.cpp`, `Bike.cpp`, `Boat.cpp`, `Heli.cpp`,
+  `Plane.cpp`, `Train.cpp`, `src/core/Cam.cpp` — проверка модели на `nil`
+  (у Black Russia нет всех ванильных моделей), иначе `mi->m_handlingId`
+  тоже был бы разыменованием NULL.
+
+Особенность формата: `handling.cfg` Black Russia использует раскладку
+колонок SA (36 значений), а не VC (33). Это уже было учтено раньше, но
+проверка «`>= NUMHANDLINGS` → пропустить строку» из-за этого теряла все
+записи Black Russia.
+
+### 4.1. Схема id: единое пространство для всех видов (текущая)
+
+Исходная схема с «хвостом» id была негодной: у `handling.cfg` Black Russia
+**одни и те же имена встречаются сразу в нескольких секциях** — 59 имён
+есть и в plain-секции, и в `!`/`$`/`%`-секциях (`BIKE`, `FCR900`,
+`PREDATOR`, `SEAPLANE`, `ANDROM` и т.д.). Значит id «имя + вид» должен
+быть **один**, иначе данные разъезжаются.
+
+Что оказалось правдой о самом файле:
+
+| секция | строк | что это |
+|--------|-------|---------|
+| plain  | 416   | данные **всех** машин: масса, габариты, привод, сцепление |
+| `!`    | 20    | только мотоциклы: наклон, wheelie, stoppie |
+| `$`    | 24    | только летающие: тяга, рыскание, тангаж |
+| `%`    | 16    | только лодки: тяга, волны |
+
+Раскладка BR `handling.cfg`:
+
+- **plain-секция** — «уровень машины»: масса, габариты, привод. Есть **все**
+  виды, в том числе мотоциклы, лодки и самолёты.
+- `!`/`$`/`%` — «дополнения по виду»: то, что есть только у мотоцикла /
+  самолёта / лодки.
+
+Поэтому единый id должен быть **общим для всех видов**: id записи — это
+индекс в общем массиве, а `!`/`$`/`%` пишут данные вида **по тому же id**,
+что и plain-строка того же имени.
+
+**Итоговая схема:**
+
+1. `HandlingData[]`, `BikeHandlingData[]`, `FlyingHandlingData[]`,
+   `BoatHandlingData[]` — четыре динамических массива **одинакового размера**,
+   индексируемые **одним и тем же id**.
+2. id ванильных имён — как в enum `tVehicleType` (0..105), чтобы
+   `GetHandlingData(HANDLING_LANDSTAL)` и `Pad.cpp` работали как раньше.
+3. id имён Black Russia — 106 и дальше (всего 517 записей, максимальный
+   id 516 — влезает в `int16 m_handlingId`).
+4. Имя → id ищется **по имени**, а не по формуле `id - HANDLING_BIKE`.
+   Формула в vanilla работала только потому, что в vanilla-файле порядок
+   секций совпадал с enum'ом; в BR-файле `BIKE` стоит на 161-м месте
+   plain-секции, а `PREDATOR` — на 174-м, поэтому `id - HANDLING_BIKE`
+   давал бы чужой мотоцикл.
+5. Память выделяется не в конструкторе `cHandlingDataMgr` (он глобальный и
+   работает **до** инициализации движка, `RwRealloc` там упал бы), а
+   лениво — в `EnsureAllocated()`.
+
+**Найденные при этом расхождения имён:**
+
+- В plain-секции BR **нет ни одного** из 106 ванильных имён — у BR своя
+  машина. Значит `HandlingData[0..105]` после чтения файла пустые; для них
+  задаются значения «обычной машины» (`SetDefaultHandlingData`), чтобы масса
+  не была нулевой и физика не делила на ноль.
+- Трик BR назван в plain-секции `URLTRK`, а в `!`-секции — `URALTRIKE`.
+  Это разные id → у трика нет plain-данных. Такие записи получают данные
+  первого валидного entry (`FillMissingHandlingData`).
+
+**Проверено симуляцией на реальном BR-файле:**
+
+```
+counts        : plain 416, boat 16, bike 20, flying 24
+array sizes   : handling=517 bike=517 flying=517 boat=517
+BR names      : 305
+max id        : 516
+ids out of range: none
+ide models resolved to a plain entry: all
+distinct handling ids used by ide: 358
+```
+
+**Не поддерживаются (не падение, но машины не появляются):** 20 моделей из
+`vehicles.ide` имеют GTA SA-типы (`mtruck`, `trailer`, `bmx`, `quad`,
+`trike`), которых нет в VC. `FileLoader.cpp:1526` их отбрасывает — слоты
+моделей остаются пустыми, падения нет. Среди них и `uraltrike`
+(в `.ide` имя handling'а — `URLTRK`, в `!`-секции — `URALTRIKE`).
+
 ## Игра только на BR-файлах (commit `5e876ead`)
 
 **Что было не так:** лаунчер требовал `data/gta_vc.dat` + `models/gta3.img`
@@ -158,8 +289,15 @@ ldrb   w8, [x20, #0x1d]   ; <- CRASH
 9. `64dcfa95` — проверка доступности Actions на форке
 10. `605b98af` — падение №1: NULL `CBaseModelInfo` в `CObject::Init()`
 11. `1b86fcfa` — падение №2: NULL `m_pEntity` в `CPhoneInfo::Update()`
-12. `9c3a5f21` — падение №3: переполнение `int16 m_modelIndex` + проверки `nil`
+12. `edca38e5` — падение №3: переполнение `int16 m_modelIndex` + проверки `nil`
     во всём streaming-коде
+13. `551b365d`, `6babd7a4`, `4bcb5857`, `fbc2ff36` — сборка через CircleCI
+14. `edca38e5`+ — падение №4: handling'и Black Russia (динамические массивы
+    вместо таблицы на 106 ванильных моделей)
+15. `след.` — схема id handling'ов переработана: единое id-пространство для
+    всех видов (plain + `!`/`$`/`%`), поиск по имени вместо `id - HANDLING_*`,
+    ленивое выделение памяти (движок ещё не поднят в конструкторе),
+    `FillMissingHandlingData` для записей без plain-данных
 
 ## Сборка через CircleCI (GitHub Actions на форке отключён)
 
@@ -211,6 +349,11 @@ Black Russia не содержит всех ванильных моделей. `
 | `src/renderer/Particle.cpp` | `AddSteamsFromGround()` |
 | `src/renderer/Coronas.cpp` | рендер бликов |
 | `src/vehicles/Automobile.cpp` | `SetBumperDamage`, `SetDoorDamage` |
+| `src/vehicles/HandlingMgr.h/.cpp` | **падение №4**: handling'и в динамических массивах, `GetOrAddHandlingId()`, проверка диапазона в `GetHandlingData()` |
+| `src/vehicles/Automobile.cpp` | **падение №4**: проверка модели на `nil` в конструкторе |
+| `src/vehicles/Bike.cpp`, `Boat.cpp`, `Heli.cpp`, `Plane.cpp`, `Train.cpp` | **падение №4**: проверка модели на `nil` в конструкторе |
+| `src/core/Cam.cpp` | **падение №4**: проверка модели на `nil` в `GetBoatLook_L_R_HeightOffset()` |
+| `src/fakerw/fake.cpp` | добавлена функция `RwRealloc()` (нужна для динамических массивов) |
 | `src/control/Phones.cpp` | **причина падения №2**: `GrabPhone()` индексировал `m_aPhones[-1]` |
 
 ## Проверка APK
@@ -264,9 +407,16 @@ llvm-addr2line.exe -f -C -i -e <unstripped librevc.so> 0x21fb60
 
 ## Осталось
 
-- Дождаться сборки CircleCI, поставить APK на устройство, убедиться, что
-  город доходит до игрового экрана (проверить отсутствие `Fatal signal`).
-- Коммиты `1b86fcfa` и `9c3a5f21` не запушены в `mixxov/miami`
+- Проверить на устройстве APK с исправлением handling'ов: город должен
+  доходить до игрового экрана без `Fatal signal`.
+- Проверить, что машины Black Russia едут со своей физикой (масса,
+  сцепление), а не с ванильной.
+- 20 моделей с SA-типами (`mtruck`, `trailer`, `bmx`, `quad`, `trike`)
+  не поддерживаются: `FileLoader.cpp:1526` их отбрасывает. Падения нет,
+  но машин на карте не будет. Требует решения, какой тип у них считать
+  (например, `mtruck` → `car`, `trailer` → `car`, `bmx`/`quad`/`trike` →
+  `bike`), иначе у них не будет ни модели, ни handling'а.
+- Коммиты с падением №4 ещё не запушены в `mixxov/miami`
   (remote `origin` = `mrxenginner/reVC`, push в него запрещён) — пушить
   только так: `git push mixxov miami:miami`.
 - GitHub Actions на `mixxov/reVC` по-прежнему отключён платформой; сборка

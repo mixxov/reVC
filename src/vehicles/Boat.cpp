@@ -53,6 +53,11 @@ const uint32 CBoat::nSaveStructSize =
 CBoat::CBoat(int mi, uint8 owner) : CVehicle(owner)
 {
 	CVehicleModelInfo *minfo = (CVehicleModelInfo*)CModelInfo::GetModelInfo(mi);
+	// Black Russia does not have every model of the vanilla game, so the
+	// model of a vehicle can be missing. Without a model there is no
+	// handling data either, and the first entry is used instead.
+	if(minfo == nil)
+		minfo = (CVehicleModelInfo*)CModelInfo::GetModelInfo(MI_LANDSTAL);
 	m_vehType = VEHICLE_TYPE_BOAT;
 	m_fAccelerate = 0.0f;
 	m_fBrake = 0.0f;

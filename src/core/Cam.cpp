@@ -566,6 +566,10 @@ CCam::GetBoatLook_L_R_HeightOffset(float &Offset)
 	if(CamTargetEntity == nil)
 		return false;
 	CVehicleModelInfo *mi = (CVehicleModelInfo*)CModelInfo::GetModelInfo(CamTargetEntity->GetModelIndex());
+	// Black Russia does not have every model of the vanilla game, so the
+	// model of the target can be missing.
+	if(mi == nil)
+		return false;
 	tBoatHandlingData *handling = mod_HandlingManager.GetBoatPointer(mi->m_handlingId);
 	if(handling){
 		Offset = handling->fLook_L_R_BehindCamHeight;

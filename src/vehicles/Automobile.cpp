@@ -77,7 +77,12 @@ CAutomobile::CAutomobile(int32 id, uint8 CreatedBy)
 
 	m_vehType = VEHICLE_TYPE_CAR;
 
+	// Black Russia does not have every model of the vanilla game, so the
+	// model of a vehicle can be missing. Without a model there is no
+	// handling data either, and the first entry is used instead.
 	CVehicleModelInfo *mi = (CVehicleModelInfo*)CModelInfo::GetModelInfo(id);
+	if(mi == nil)
+		mi = (CVehicleModelInfo*)CModelInfo::GetModelInfo(MI_LANDSTAL);
 	m_fFireBlowUpTimer = 0.0f;
 	m_doingBurnout = 0;
 	bTaxiLight = m_sAllTaxiLights;

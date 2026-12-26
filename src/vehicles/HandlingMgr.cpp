@@ -121,6 +121,184 @@ const char VehicleNames[NUMHANDLINGS][14] = {
 cHandlingDataMgr::cHandlingDataMgr(void)
 {
 	memset(this, 0, sizeof(*this));
+
+	// The memory for the handling data is not taken here: this object is a
+	// global one, so this constructor runs before the engine is up, and the
+	// memory of the engine cannot be used yet. The arrays are made in
+	// EnsureAllocated, which is called the first time they are needed.
+}
+
+// Makes the arrays of the handling data, if that did not happen yet.
+//
+// The vanilla handling data is the base of everything: the ids of the
+// tVehicleType enum are the indices of these entries, and the code that
+// uses HANDLING_LANDSTAL and friends as an index depends on it.
+//
+// All four arrays have the same size, because they are indexed with the
+// same id: the id of a handling is the index of its entry in the plain
+// section, and the sections of the bikes, of the flying vehicles and of
+// the boats hold the data of the kind, at the index of the vehicle they
+// belong to.
+void
+cHandlingDataMgr::EnsureAllocated(void)
+{
+	// The flag is needed: the arrays are only made when the memory has
+	// been taken, and Grow*Data cannot be used here, because it calls
+	// this function.
+	if(allocated)
+		return;
+	allocated = true;
+	GrowHandlingData(NUMHANDLINGS);
+	GrowBikeHandlingData(NUMHANDLINGS);
+	GrowFlyingHandlingData(NUMHANDLINGS);
+	GrowBoatHandlingData(NUMHANDLINGS);
+}
+
+cHandlingDataMgr::~cHandlingDataMgr(void)
+{
+	// The memory of the engine is used to free this, and the engine is
+	// still up when this runs: the game never shuts it down.
+	if(HandlingData) RwFree(HandlingData);
+	if(BikeHandlingData) RwFree(BikeHandlingData);
+	if(FlyingHandlingData) RwFree(FlyingHandlingData);
+	if(BoatHandlingData) RwFree(BoatHandlingData);
+}
+
+void
+cHandlingDataMgr::GrowHandlingData(int32 count)
+{
+	if(count <= 0) return;
+	EnsureAllocated();
+	HandlingData = (tHandlingData*)RwRealloc(HandlingData, (numHandlingData + count) * sizeof(tHandlingData));
+	memset(HandlingData + numHandlingData, 0, count * sizeof(tHandlingData));
+	numHandlingData += count;
+}
+
+void
+cHandlingDataMgr::GrowBikeHandlingData(int32 count)
+{
+	if(count <= 0) return;
+	EnsureAllocated();
+	BikeHandlingData = (tBikeHandlingData*)RwRealloc(BikeHandlingData, (numBikeHandlingData + count) * sizeof(tBikeHandlingData));
+	memset(BikeHandlingData + numBikeHandlingData, 0, count * sizeof(tBikeHandlingData));
+	numBikeHandlingData += count;
+}
+
+void
+cHandlingDataMgr::GrowFlyingHandlingData(int32 count)
+{
+	if(count <= 0) return;
+	EnsureAllocated();
+	FlyingHandlingData = (tFlyingHandlingData*)RwRealloc(FlyingHandlingData, (numFlyingHandlingData + count) * sizeof(tFlyingHandlingData));
+	memset(FlyingHandlingData + numFlyingHandlingData, 0, count * sizeof(tFlyingHandlingData));
+	numFlyingHandlingData += count;
+}
+
+void
+cHandlingDataMgr::GrowBoatHandlingData(int32 count)
+{
+	if(count <= 0) return;
+	EnsureAllocated();
+	BoatHandlingData = (tBoatHandlingData*)RwRealloc(BoatHandlingData, (numBoatHandlingData + count) * sizeof(tBoatHandlingData));
+	memset(BoatHandlingData + numBoatHandlingData, 0, count * sizeof(tBoatHandlingData));
+	numBoatHandlingData += count;
+}
+
+void
+cHandlingDataMgr::AddExtraName(const char *name, int kind)
+{
+	if(numExtraNames >= MAXHANDLINGNAMES) return;
+	strncpy(ExtraNames[numExtraNames].name, name, 15);
+	ExtraNames[numExtraNames].name[15] = '\0';
+	ExtraNames[numExtraNames].id = -1;
+	ExtraNames[numExtraNames].kind = kind;
+	numExtraNames++;
+}
+
+int32
+cHandlingDataMgr::GetExtraNameId(const char *name, int kind)
+{
+	int32 i;
+	for(i = 0; i < numExtraNames; i++)
+		if(ExtraNames[i].kind == kind && strncmp(ExtraNames[i].name, name, 15) == 0)
+			return ExtraNames[i].id;
+	return -1;
+}
+
+int32
+cHandlingDataMgr::GetExtraNameIdAnyKind(const char *name)
+{
+	int32 i;
+	for(i = 0; i < numExtraNames; i++)
+		if(strncmp(ExtraNames[i].name, name, 15) == 0)
+			return ExtraNames[i].id;
+	return -1;
+}
+
+// Returns the id of a handling name.
+//
+// The names of the vanilla game keep the ids of the tVehicleType enum, so
+// that the code which uses HANDLING_LANDSTAL and friends as an index into
+// the handling data keeps working.
+//
+// The names of Black Russia are not in that table: they are given an id of
+// their own, after the vanilla ones. The id is remembered, so the same name
+// always gets the same id.
+//
+// The id is the index of the entry in the array of the handling data of the
+// plain section, which holds the data of every vehicle of the file: its
+// mass, its size and the rest of it. The sections of the bikes, of the
+// flying vehicles and of the boats hold the data that is special for their
+// kind, and they are indexed with the same id, so that the entry of a bike
+// is found with the id of the vehicle it belongs to.
+//
+// The kind is only used to tell the sections of the file apart. A name can
+// be in more than one of them: Black Russia has a line for a bike in the
+// plain section as well, and that line is the one with the mass of it.
+int32
+cHandlingDataMgr::GetOrAddHandlingId(const char *name, int kind)
+{
+	int i;
+	int32 extra;
+
+	// The vanilla names come first. Their ids are the ones of the
+	// tVehicleType enum, and they are the same for every kind: a bike of
+	// the vanilla game is in the plain section of the file too.
+	for(i = 0; i < NUMHANDLINGS; i++)
+		if(strncmp(VehicleNames[i], name, 14) == 0)
+			return i;
+
+	// A name that is already known gets the id it had. The kind is not
+	// looked at, because a name can be in the plain section and in the
+	// section of its kind as well, and both are the same vehicle.
+	extra = GetExtraNameIdAnyKind(name);
+	if(extra >= 0)
+		return extra;
+
+	// A new name of Black Russia gets an id and an entry of its own.
+	{
+		int32 id;
+		if(numExtraNames >= MAXHANDLINGNAMES){
+			// The table of the names is full. The first entry is used
+			// instead, it is a plain car and it always has valid data.
+			return 0;
+		}
+		// The id is the index of the entry in the arrays of the handling
+		// data, so all of them have to grow.
+		id = numHandlingData;
+		if(id < NUMHANDLINGS)
+			id = NUMHANDLINGS;
+		GrowHandlingData(id + 1 - numHandlingData);
+		GrowBikeHandlingData(id + 1 - numBikeHandlingData);
+		GrowFlyingHandlingData(id + 1 - numFlyingHandlingData);
+		GrowBoatHandlingData(id + 1 - numBoatHandlingData);
+		AddExtraName(name, kind);
+		if(numExtraNames > 0){
+			// AddExtraName appends the name, so its entry is the last one.
+			ExtraNames[numExtraNames-1].id = id;
+		}
+		return id;
+	}
 }
 
 void
@@ -194,20 +372,20 @@ cHandlingDataMgr::LoadHandlingData(void)
 			if(line[0] == '!'){
 				// Bike data
 				field = 0;
+				bikeHandling = nil;
 				strcpy(delim, " \t");
 				// FIX: game seems to use a do-while loop here
 				for(word = strtok(line, delim); word; word = strtok(nil, delim)){
 					switch(field){
 					case  0: break;
 					case  1:
-						handlingId = FindExactWord(word, (const char*)VehicleNames, 14, NUMHANDLINGS);
-						if (handlingId < 0 || handlingId >= NUMHANDLINGS) {
-							// Black Russia's handling.cfg lists vehicles this VC
-							// build has no entry for — skip the whole line.
+						handlingId = GetOrAddHandlingId(word, HANDLING_KIND_BIKE);
+						if (handlingId < 0) {
 							word = nil;
 							break;
 						}
 						bikeHandling = GetBikePointer(handlingId);
+						if(bikeHandling == nil) { word = nil; break; }
 						bikeHandling->nIdentifier = (tVehicleType)handlingId;
 						break;
 					case  2: bikeHandling->fLeanFwdCOM = atof(word); break;
@@ -228,24 +406,27 @@ cHandlingDataMgr::LoadHandlingData(void)
 					}
 					field++;
 				}
-				ConvertBikeDataToGameUnits(bikeHandling);
+				if(bikeHandling){
+					ConvertBikeDataToGameUnits(bikeHandling);
+				}
+				bikeHandling = nil;
 			}else if(line[0] == '$'){
 				// Flying data
 				field = 0;
+				flyingHandling = nil;
 				strcpy(delim, " \t");
 				// FIX: game seems to use a do-while loop here
 				for(word = strtok(line, delim); word; word = strtok(nil, delim)){
 					switch(field){
 					case  0: break;
 					case  1:
-						handlingId = FindExactWord(word, (const char*)VehicleNames, 14, NUMHANDLINGS);
-						if (handlingId < 0 || handlingId >= NUMHANDLINGS) {
-							// Black Russia's handling.cfg lists vehicles this VC
-							// build has no entry for — skip the whole line.
+						handlingId = GetOrAddHandlingId(word, HANDLING_KIND_FLYING);
+						if (handlingId < 0) {
 							word = nil;
 							break;
 						}
 						flyingHandling = GetFlyingPointer(handlingId);
+						if(flyingHandling == nil) { word = nil; break; }
 						flyingHandling->nIdentifier = (tVehicleType)handlingId;
 						break;
 					case  2: flyingHandling->fThrust = atof(word); break;
@@ -272,20 +453,20 @@ cHandlingDataMgr::LoadHandlingData(void)
 			}else if(line[0] == '%'){
 				// Boat data
 				field = 0;
+				boatHandling = nil;
 				strcpy(delim, " \t");
 				// FIX: game seems to use a do-while loop here
 				for(word = strtok(line, delim); word; word = strtok(nil, delim)){
 					switch(field){
 					case  0: break;
 					case  1:
-						handlingId = FindExactWord(word, (const char*)VehicleNames, 14, NUMHANDLINGS);
-						if (handlingId < 0 || handlingId >= NUMHANDLINGS) {
-							// Black Russia's handling.cfg lists vehicles this VC
-							// build has no entry for — skip the whole line.
+						handlingId = GetOrAddHandlingId(word, HANDLING_KIND_BOAT);
+						if (handlingId < 0) {
 							word = nil;
 							break;
 						}
 						boatHandling = GetBoatPointer(handlingId);
+						if(boatHandling == nil) { word = nil; break; }
 						boatHandling->nIdentifier = (tVehicleType)handlingId;
 						break;
 					case  2: boatHandling->fThrustY = atof(word); break;
@@ -332,9 +513,9 @@ cHandlingDataMgr::LoadHandlingData(void)
 						// SA column mapping
 						switch(field){
 						case  0:
-							handlingId = FindExactWord(word, (const char*)VehicleNames, 14, NUMHANDLINGS);
-							if (handlingId < 0 || handlingId >= NUMHANDLINGS) { word = nil; break; }
-							handling = &HandlingData[handlingId];
+							handlingId = GetOrAddHandlingId(word, HANDLING_KIND_CAR);
+							if (handlingId < 0) { word = nil; break; }
+							handling = GetHandlingData((tVehicleType)handlingId);
 							handling->nIdentifier = (tVehicleType)handlingId;
 							break;
 						case  1: handling->fMass = atof(word); break;
@@ -379,9 +560,9 @@ cHandlingDataMgr::LoadHandlingData(void)
 						// original VC column mapping
 						switch(field){
 						case  0:
-							handlingId = FindExactWord(word, (const char*)VehicleNames, 14, NUMHANDLINGS);
-							if (handlingId < 0 || handlingId >= NUMHANDLINGS) { word = nil; break; }
-							handling = &HandlingData[handlingId];
+							handlingId = GetOrAddHandlingId(word, HANDLING_KIND_CAR);
+							if (handlingId < 0) { word = nil; break; }
+							handling = GetHandlingData((tVehicleType)handlingId);
 							handling->nIdentifier = (tVehicleType)handlingId;
 							break;
 						case  1: handling->fMass = atof(word); break;
@@ -436,22 +617,89 @@ cHandlingDataMgr::LoadHandlingData(void)
 			}
 		}
 	}
+
+	FillMissingHandlingData();
 }
 
-int
-cHandlingDataMgr::FindExactWord(const char *word, const char *words, int wordLen, int numWords)
+// Gives the entries of the handling data that have no data of the plain
+// section the data of another entry.
+//
+// The name of a vehicle can be different in the plain section of the file
+// and in the section of its kind: Black Russia calls the trike URLTRK in
+// the plain section and URALTRIKE in the section of the bikes. Such a
+// vehicle gets an id of its own in each of them, and the data of the kind
+// is then not with the data of the vehicle.
+//
+// An entry without data of the plain section has a mass of zero, and the
+// physics divide by that mass. So the data of an entry that has some is
+// used instead, which keeps the game running.
+//
+// The entries of the vanilla game are left alone: they are the ones the
+// code uses as an index, and the vehicles of the vanilla game are not in
+// the file of Black Russia. They get the data of a car of a usual size, so
+// that the mass of them is not zero either.
+void
+cHandlingDataMgr::FillMissingHandlingData(void)
 {
-	int i;
+	int32 i;
+	int32 source = -1;
 
-	for(i = 0; i < numWords; i++){
-		// BUG: the game does something really stupid here, it's fixed here
-		if(strncmp(word, words, wordLen) == 0)
-			return i;
-		words += wordLen;
+	// The first entry that has data of the plain section is used for the
+	// entries that have none.
+	for(i = NUMHANDLINGS; i < numHandlingData; i++){
+		if(HandlingData[i].fMass > 0.0f){
+			source = i;
+			break;
+		}
 	}
-	return numWords;
+
+	if(source >= 0){
+		for(i = NUMHANDLINGS; i < numHandlingData; i++){
+			if(HandlingData[i].fMass > 0.0f)
+				continue;
+			// The data of the plain section is taken from an entry that
+			// has some, but the id of the entry stays the one of the
+			// vehicle.
+			HandlingData[i] = HandlingData[source];
+			HandlingData[i].nIdentifier = (tVehicleType)i;
+		}
+	}
+
+	// The entries of the vanilla game get the data of a car of a usual
+	// size. The file of Black Russia has no vehicle of the vanilla game in
+	// it, so there is no data of the plain section for them.
+	for(i = 0; i < NUMHANDLINGS && i < numHandlingData; i++){
+		if(HandlingData[i].fMass > 0.0f)
+			continue;
+		SetDefaultHandlingData(&HandlingData[i]);
+	}
 }
 
+// Fills an entry of the handling data with the data of a car of a usual
+// size, so that the mass of it is not zero and the physics can divide by
+// it.
+void
+cHandlingDataMgr::SetDefaultHandlingData(tHandlingData *handling)
+{
+	handling->fMass = 1000.0f;
+	handling->Dimension.x = 2.0f;
+	handling->Dimension.y = 5.0f;
+	handling->Dimension.z = 1.5f;
+	handling->nPercentSubmerged = 100;
+	handling->fTractionMultiplier = 1.0f;
+	handling->Transmission.nNumberOfGears = 4;
+	handling->Transmission.fMaxVelocity = 40.0f;
+	handling->Transmission.fEngineAcceleration = 8.0f;
+	handling->Transmission.nDriveType = 'R';
+	handling->Transmission.nEngineType = 'P';
+	handling->fBrakeDeceleration = 8.0f;
+	handling->fSteeringLock = 30.0f;
+	handling->fSuspensionForceLevel = 1.0f;
+	handling->fSuspensionDampingLevel = 1.0f;
+	handling->fSuspensionUpperLimit = 0.15f;
+	handling->fSuspensionLowerLimit = -0.15f;
+	ConvertDataToGameUnits(handling);
+}
 
 void
 cHandlingDataMgr::ConvertDataToGameUnits(tHandlingData *handling)
@@ -522,22 +770,67 @@ cHandlingDataMgr::GetHandlingId(const char *name)
 	int i;
 	for(i = 0; i < NUMHANDLINGS; i++)
 		if(strncmp(VehicleNames[i], name, 14) == 0)
-			break;
-	return i;
+			return i;
+
+	// Black Russia has a lot of vehicles that the vanilla game does not
+	// have, so the name is not in the table of this build. Such a vehicle
+	// got an id of its own while handling.cfg was read. The name of a bike
+	// is asked for here as well, so every kind is looked at.
+	{
+		int32 extra = GetExtraNameIdAnyKind(name);
+		if(extra >= 0)
+			return extra;
+	}
+
+	// An unknown name must never produce an id that is out of range:
+	// the id is used as an index of the handling data, and an id past the
+	// end of the array makes the game read foreign memory and crash.
+	// The first entry is used instead, it is a plain car and it always
+	// has valid data.
+	return 0;
 }
 
 tFlyingHandlingData*
-cHandlingDataMgr::GetFlyingPointer(uint8 id)
+cHandlingDataMgr::GetFlyingPointer(int32 id)
 {
-	if(id >= HANDLING_SEAPLANE && id <= HANDLING_RCCOPTER)
-		return &FlyingHandlingData[id-HANDLING_SEAPLANE];
-	return &FlyingHandlingData[0];
+	// The id of a handling is the index of its entry in the arrays of the
+	// handling data, so an id that is out of range would read foreign
+	// memory.
+	EnsureAllocated();
+	if(id < 0 || id >= numFlyingHandlingData)
+		return &FlyingHandlingData[0];
+	return &FlyingHandlingData[id];
 }
 
 tBoatHandlingData*
-cHandlingDataMgr::GetBoatPointer(uint8 id)
+cHandlingDataMgr::GetBoatPointer(int32 id)
 {
-	if(id >= HANDLING_PREDATOR && id <= HANDLING_SEAPLANE)
-		return &BoatHandlingData[id-HANDLING_PREDATOR];
-	return &BoatHandlingData[0];
+	// The id of a handling is the index of its entry in the arrays of the
+	// handling data, so an id that is out of range would read foreign
+	// memory.
+	EnsureAllocated();
+	if(id < 0 || id >= numBoatHandlingData)
+		return &BoatHandlingData[0];
+	return &BoatHandlingData[id];
+}
+
+tBikeHandlingData*
+cHandlingDataMgr::GetBikePointer(int32 id)
+{
+	EnsureAllocated();
+	if(id < 0 || id >= numBikeHandlingData)
+		return &BikeHandlingData[0];
+	return &BikeHandlingData[id];
+}
+
+tHandlingData*
+cHandlingDataMgr::GetHandlingData(tVehicleType id)
+{
+	// The id of a handling is the index of its entry in the array of the
+	// handling data, so an id that is out of range would read foreign
+	// memory.
+	EnsureAllocated();
+	if(id < 0 || id >= numHandlingData)
+		return &HandlingData[0];
+	return &HandlingData[id];
 }

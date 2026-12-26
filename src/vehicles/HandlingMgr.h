@@ -245,7 +245,30 @@ struct  tFlyingHandlingData
 	CVector vecSpeedRes;
 };
 
+// The kinds of the handling data. Black Russia's handling.cfg has a
+// section for every kind: the plain section holds the data of every
+// vehicle, and the sections of the bikes, of the flying vehicles and of
+// the boats hold the data that is special for their kind.
+enum tHandlingKind {
+	HANDLING_KIND_CAR = 0,
+	HANDLING_KIND_BIKE = 1,
+	HANDLING_KIND_FLYING = 2,
+	HANDLING_KIND_BOAT = 3,
+};
+
 class CVehicle;
+
+// Black Russia has a lot more vehicles than the vanilla game: its
+// handling.cfg knows a few hundred handling names, while the table of
+// this build only has the 106 vanilla ones. The handling data is
+// therefore stored in dynamic arrays, and every name that is read from
+// the file gets an id of its own.
+//
+// The id of a handling is the index of its entry in the arrays, and the
+// first NUMHANDLINGS ids are the ones of the tVehicleType enum, so that
+// the code which uses HANDLING_LANDSTAL and friends as an index still
+// works.
+#define MAXHANDLINGNAMES 1024
 
 class cHandlingDataMgr
 {
@@ -256,26 +279,69 @@ private:
 	float field_8;	//
 	float field_C;	// unused it seems
 	float field_10;	//
-	tHandlingData HandlingData[NUMHANDLINGS];
-	tBikeHandlingData BikeHandlingData[NUMBIKEHANDLINGS];
-	tFlyingHandlingData FlyingHandlingData[NUMFLYINGHANDLINGS];
-	tBoatHandlingData BoatHandlingData[NUMBOATHANDLINGS];
+	tHandlingData *HandlingData;
+	tBikeHandlingData *BikeHandlingData;
+	tFlyingHandlingData *FlyingHandlingData;
+	tBoatHandlingData *BoatHandlingData;
+	int32 numHandlingData;
+	int32 numBikeHandlingData;
+	int32 numFlyingHandlingData;
+	int32 numBoatHandlingData;
+	// Whether the arrays of the handling data have been made. They cannot
+	// be made in the constructor of this class, because it runs before the
+	// engine is up.
+	bool allocated;
+
+	// The names of the handling entries and the id they got. Black
+	// Russia's handling.cfg knows a few hundred names, while the table
+	// of this build only has the 106 vanilla ones, so every name that
+	// is read from the file gets an entry of its own here.
+	//
+	// The id of a name is the index of its data in the arrays above. The
+	// first NUMHANDLINGS ids are the ones of the vanilla game, so that
+	// the code which uses HANDLING_LANDSTAL and friends as an index
+	// keeps working.
+	struct tExtraName {
+		char name[16];
+		int32 id;			// id of the handling
+		int32 kind;		// 0 = car, 1 = bike, 2 = flying, 3 = boat
+	};
+	tExtraName ExtraNames[MAXHANDLINGNAMES];
+	int32 numExtraNames;
 
 public:
 	cHandlingDataMgr(void);
+	~cHandlingDataMgr(void);
 	void Initialise(void);
+	// Makes the arrays of the handling data, if that did not happen yet.
+	// The constructor of this class cannot do it: this object is a global
+	// one, so the constructor runs before the engine is up.
+	void EnsureAllocated(void);
 	void LoadHandlingData(void);
-	int FindExactWord(const char *word, const char *words, int wordLen, int numWords);
+	// Gives the entries that have no data of the plain section the data of
+	// an entry that has some, so that the mass of a vehicle is never zero.
+	void FillMissingHandlingData(void);
+	// Fills an entry of the handling data with the data of a car of a
+	// usual size.
+	void SetDefaultHandlingData(tHandlingData *handling);
 	void ConvertDataToWorldUnits(tHandlingData *handling);
 	void ConvertDataToGameUnits(tHandlingData *handling);
 	void ConvertBikeDataToGameUnits(tBikeHandlingData *handling);
 	int32 GetHandlingId(const char *name);
-	tHandlingData *GetHandlingData(tVehicleType id) { return &HandlingData[id]; }
-	tBikeHandlingData *GetBikePointer(uint8 id) { return &BikeHandlingData[id-HANDLING_BIKE]; }
-	tFlyingHandlingData *GetFlyingPointer(uint8 id);
-	tBoatHandlingData *GetBoatPointer(uint8 id);
-	bool HasRearWheelDrive(tVehicleType id) { return HandlingData[id].Transmission.nDriveType != 'F'; }
-	bool HasFrontWheelDrive(tVehicleType id) { return HandlingData[id].Transmission.nDriveType != 'R'; }
+	int32 GetExtraNameId(const char *name, int kind);
+	int32 GetExtraNameIdAnyKind(const char *name);
+	int32 GetOrAddHandlingId(const char *name, int kind);
+	void AddExtraName(const char *name, int kind);
+	void GrowHandlingData(int32 count);
+	void GrowBikeHandlingData(int32 count);
+	void GrowFlyingHandlingData(int32 count);
+	void GrowBoatHandlingData(int32 count);
+	tHandlingData *GetHandlingData(tVehicleType id);
+	tBikeHandlingData *GetBikePointer(int32 id);
+	tFlyingHandlingData *GetFlyingPointer(int32 id);
+	tBoatHandlingData *GetBoatPointer(int32 id);
+	bool HasRearWheelDrive(tVehicleType id) { return GetHandlingData(id)->Transmission.nDriveType != 'F'; }
+	bool HasFrontWheelDrive(tVehicleType id) { return GetHandlingData(id)->Transmission.nDriveType != 'R'; }
 };
 extern cHandlingDataMgr mod_HandlingManager;
 
