@@ -58,6 +58,34 @@ extern "C" void __assert2(const char *file, int line,
         abort();
 }
 
+// The graphics library does not print the source of a shader that fails to
+// compile on Android, so the source is logged here, one block at a time,
+// with the number of occurrences of u_eye in each block. This says where
+// the duplicate declaration comes from.
+extern "C" void glShaderSource(unsigned int shader, int count,
+                               const char *const *string, const int *length)
+{
+    typedef void (*ShaderSource)(unsigned int, int, const char *const *, const int *);
+    ShaderSource real = (ShaderSource)dlsym(RTLD_NEXT, "glShaderSource");
+    for (int i = 0; i < count; i++) {
+        const char *s = string[i];
+        if (!s) continue;
+        int eyes = 0;
+        const char *p = s;
+        while ((p = strstr(p, "u_eye")) != nullptr) {
+            eyes++;
+            p += 5;
+        }
+        if (eyes > 0 || i < 2)
+            __android_log_print(ANDROID_LOG_INFO, "BRTRACE",
+                                "glShaderSource shader=%u block=%d/%d len=%d u_eye=%d head=%.120s",
+                                shader, i, count,
+                                length ? length[i] : -1, eyes, s);
+    }
+    if (real)
+        real(shader, count, string, length);
+}
+
 // The launcher used to hand the game path over through a JNI call of its own.
 // The path comes with the --dir argument instead, but the call is kept so that
 // an older launcher still finds the method it expects.
