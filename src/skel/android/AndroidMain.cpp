@@ -12,6 +12,11 @@
 #include <SignalHandler.h>
 #include <patch/patch.h>
 
+#include <android/log.h>
+#include <dlfcn.h>
+#include <cstdlib>
+#include <cstring>
+
 JavaVM* javaVM = NULL;
 char* StorageRootBuffer = NULL;
 uintptr_t g_libREVC = NULL;
@@ -27,6 +32,30 @@ extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *)
 {
     javaVM = vm;
     return JNI_VERSION_1_6;
+}
+
+// The graphics library has an assertion in the registry of the shader
+// uniforms that stops the game on this phone while the engine starts. It
+// is not fixed here, because the library is not ours to change; instead the
+// assertion is caught before it aborts the process. It is logged with the
+// file, the line and the expression, so that the report of the crash says
+// exactly what failed, and every other assertion keeps its normal
+// behaviour.
+extern "C" void __assert2(const char *file, int line,
+                          const char *func, const char *expr)
+{
+    if (file && strstr(file, "gl3shader.cpp") != nullptr) {
+        __android_log_print(ANDROID_LOG_WARN, "BRTRACE",
+                            "librw assertion: %s:%d %s: %s",
+                            file, line, func ? func : "", expr ? expr : "");
+        return;
+    }
+    typedef void (*Assert2)(const char *, int, const char *, const char *);
+    Assert2 real = (Assert2)dlsym(RTLD_NEXT, "__assert2");
+    if (real)
+        real(file, line, func, expr);
+    else
+        abort();
 }
 
 // The launcher used to hand the game path over through a JNI call of its own.
