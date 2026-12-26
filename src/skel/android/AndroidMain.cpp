@@ -78,6 +78,13 @@ extern "C" void glShaderSource(unsigned int shader, int count,
     bool seenEye = false;
     const char **copy = nullptr;
     const char **patched = string;
+    auto duplicate = [](const char *s) -> char* {
+        if (!s) return nullptr;
+        size_t n = strlen(s) + 1;
+        char *out = (char*)malloc(n);
+        if (out) memcpy(out, s, n);
+        return out;
+    };
     for (int i = 0; i < count; i++) {
         const char *s = string[i];
         if (!s) continue;
@@ -91,7 +98,7 @@ extern "C" void glShaderSource(unsigned int shader, int count,
                     if (!copy) {
                         copy = new const char*[count]();
                         for (int j = 0; j < count; j++)
-                            copy[j] = string[j] ? strdup(string[j]) : nullptr;
+                            copy[j] = duplicate(string[j]);
                         patched = copy;
                     }
                     char *target = const_cast<char*>(copy[i]) + (p - s);
