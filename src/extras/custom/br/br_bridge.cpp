@@ -206,17 +206,32 @@ static void EnsureWheelFrames(RpClump *clump, const char *name)
 	RwFrame *root = RpClumpGetFrame(clump);
 	RpAtomic *atomic = GetFirstAtomic(clump);
 	RpGeometry *geometry = atomic ? RpAtomicGetGeometry(atomic) : nil;
-	if(!root || !geometry || !geometry->numMorphTargets) return;
-	RwV3d *verts = RpMorphTargetGetVertices(RpGeometryGetMorphTarget(geometry, 0));
-	if(!verts) return;
-	const int nv = RpGeometryGetNumVertices(geometry);
+	if(!root || !geometry) return;
+	// The box of the mesh is taken from the vertices of the morph target, but
+	// a model does not have to have one: the box of the atomic is used then.
+	// Without a box the wheels cannot be placed and the model is left alone.
 	float lo[3] = { 1e9f, 1e9f, 1e9f }, hi[3] = { -1e9f, -1e9f, -1e9f };
-	for(int i = 0; i < nv; i++)
-		for(int a = 0; a < 3; a++){
-			float c = a == 0 ? verts[i].x : a == 1 ? verts[i].y : verts[i].z;
-			if(c < lo[a]) lo[a] = c;
-			if(c > hi[a]) hi[a] = c;
+	if(geometry->numMorphTargets){
+		RwV3d *verts = RpMorphTargetGetVertices(RpGeometryGetMorphTarget(geometry, 0));
+		if(verts){
+			const int nv = RpGeometryGetNumVertices(geometry);
+			for(int i = 0; i < nv; i++)
+				for(int a = 0; a < 3; a++){
+					float c = a == 0 ? verts[i].x : a == 1 ? verts[i].y : verts[i].z;
+					if(c < lo[a]) lo[a] = c;
+					if(c > hi[a]) hi[a] = c;
+				}
 		}
+	}
+	if(lo[0] > hi[0]){
+		// no morph target: take the box of the atomic itself
+		RwV3d *mn = atomic ? RpAtomicGetBoundingBoxMin(atomic) : nil;
+		RwV3d *mx = atomic ? RpAtomicGetBoundingBoxMax(atomic) : nil;
+		if(!mn || !mx) return;
+		lo[0] = mn->x; hi[0] = mx->x;
+		lo[1] = mn->y; hi[1] = mx->y;
+		lo[2] = mn->z; hi[2] = mx->z;
+	}
 	const float inset = 0.25f;	// keep wheels off the very corners
 	const float xl = lo[0] + inset, xr = hi[0] - inset;
 	const float yf = hi[1] - inset, yb = lo[1] + inset;

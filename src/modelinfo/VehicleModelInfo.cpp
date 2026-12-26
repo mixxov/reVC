@@ -771,7 +771,16 @@ int32 wheelIds[] = { CAR_WHEEL_LF, CAR_WHEEL_LB, CAR_WHEEL_RF, CAR_WHEEL_RB };
 void
 CVehicleModelInfo::GetWheelPosn(int32 n, CVector &pos)
 {
-	RwMatrix *m = RwFrameGetMatrix(GetFrameFromId(m_clump, wheelIds[n]));
+	// The Black Russia models do not always carry the wheel dummy frames that
+	// the original game looks up by their number, so the frame can be missing.
+	// RwFrameGetMatrix of a missing frame gives a matrix of nothing and the
+	// reading of it kills the game, so the frame is checked here.
+	RwFrame *frame = GetFrameFromId(m_clump, wheelIds[n]);
+	RwMatrix *m = frame ? RwFrameGetMatrix(frame) : nil;
+	if(!m){
+		pos = CVector(0.0f, 0.0f, 0.0f);
+		return;
+	}
 	pos.x = RwMatrixGetPos(m)->x;
 	pos.y = RwMatrixGetPos(m)->y;
 	pos.z = RwMatrixGetPos(m)->z;

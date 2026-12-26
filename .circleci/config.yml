@@ -91,6 +91,24 @@ jobs:
             cp "$APK" ~/artifacts/app-release.apk
             ls -l ~/artifacts
 
+      - run:
+          name: Collect the unstripped library
+          # The library of the APK is stripped, so the backtrace of a crash
+          # on the phone cannot be read. The library that the build of the
+          # CMake makes has the symbols in it, and it is kept as an artifact
+          # so that a crash can be read with llvm-addr2line.
+          command: |
+            set -e
+            mkdir -p ~/artifacts/lib
+            find android/launcher/app/build/intermediates/cxx -name 'librevc.so' -path '*arm64-v8a*' -print
+            SO="$(find android/launcher/app/build/intermediates/cxx -name 'librevc.so' -path '*arm64-v8a*' | head -n 1)"
+            if [ -n "$SO" ]; then
+              cp "$SO" ~/artifacts/lib/librevc.so
+              ls -l ~/artifacts/lib
+            else
+              echo "The unstripped library was not found"
+            fi
+
       - store_artifacts:
           path: ~/artifacts
           destination: apk

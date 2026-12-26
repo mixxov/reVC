@@ -39,14 +39,16 @@ CClumpModelInfo::CreateInstance(void)
 		RpClump *brClump = EnsureBrClump();
 		if(brClump){
 			SetClump(brClump);
-			BRLOG("BRPED","model %s: mesh loaded from the cache", GetModelName());
+			// The first argument of BRLOG is the format of the message, so the
+			// tag of the message has to be part of the format itself.
+			BRLOG("BRPED model %s: mesh loaded from the cache", GetModelName());
 		}
 	}
 	if(m_clump == nil)
 		return nil;
 	RpClump *clone = RpClumpClone(m_clump);
 	if(clone == nil){
-		BRLOG("BRPED","model %s: the mesh could not be cloned", GetModelName());
+		BRLOG("BRPED model %s: the mesh could not be cloned", GetModelName());
 		return nil;
 	}
 	if(IsClumpSkinned(clone)){
@@ -57,7 +59,7 @@ CClumpModelInfo::CreateInstance(void)
 		if(hier == nil){
 			// Without the hierarchy the skin cannot be animated, and the
 			// clone would be drawn with the bones of the model it came from.
-			BRLOG("BRPED","model %s: the mesh has no animation hierarchy", GetModelName());
+			BRLOG("BRPED model %s: the mesh has no animation hierarchy", GetModelName());
 			RpClumpDestroy(clone);
 			return nil;
 		}
