@@ -22,7 +22,12 @@ enum Config {
 	// Black Russia uses much higher model ids than the vanilla game: the
 	// peds.ide goes up to 19902 and the .ide files under data/maps/IDE up
 	// to 31960, so 6500 slots would drop most of the content.
-	MODELINFOSIZE = 32768,
+	//
+	// The model index of an entity is an int16, so 32767 is the hard upper
+	// limit: a model id of 32768 or more would be stored as a negative
+	// number and the model would be looked up at the wrong place. 32767 is
+	// the biggest value that still fits.
+	MODELINFOSIZE = 32767,
 #else
 	MODELINFOSIZE = 6500,	// 4900 on PS2
 #endif

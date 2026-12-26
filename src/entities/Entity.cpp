@@ -99,6 +99,16 @@ CEntity::~CEntity(void)
 void
 CEntity::SetModelIndex(uint32 id)
 {
+	// The model index is an int16, so a model id that does not fit into it
+	// would be stored as a negative number and the model would be looked up
+	// at the wrong place. Black Russia does not ship every vanilla model,
+	// and a script can ask for one of them.
+	if(id > 32767){
+		m_modelIndex = -1;
+		bHasPreRenderEffects = false;
+		CreateRwObject();
+		return;
+	}
 	m_modelIndex = id;
 	bHasPreRenderEffects = HasPreRenderEffects();
 	CreateRwObject();
@@ -107,6 +117,14 @@ CEntity::SetModelIndex(uint32 id)
 void
 CEntity::SetModelIndexNoCreate(uint32 id)
 {
+	// The model index is an int16, so a model id that does not fit into it
+	// would be stored as a negative number and the model would be looked up
+	// at the wrong place.
+	if(id > 32767){
+		m_modelIndex = -1;
+		bHasPreRenderEffects = false;
+		return;
+	}
 	m_modelIndex = id;
 	bHasPreRenderEffects = HasPreRenderEffects();
 }
@@ -117,6 +135,12 @@ CEntity::CreateRwObject(void)
 	CBaseModelInfo *mi;
 
 	mi = CModelInfo::GetModelInfo(m_modelIndex);
+	// Black Russia leaves gaps in the model list, so the model of an entity
+	// can be missing and then there is nothing to instantiate.
+	if(mi == nil){
+		m_rwObject = nil;
+		return;
+	}
 
 	PUSH_MEMID(MEMID_WORLD);
 	m_rwObject = mi->CreateInstance();
@@ -144,15 +168,20 @@ CEntity::AttachToRwObject(RwObject *obj)
 		else if(RwObjectGetType(m_rwObject) == rpCLUMP)
 			GetMatrix().Attach(RwFrameGetMatrix(RpClumpGetFrame((RpClump *)m_rwObject)), false);
 
-		CModelInfo::GetModelInfo(m_modelIndex)->AddRef();
+		// Black Russia leaves gaps in the model list, so the model of an
+		// entity can be missing.
+		CBaseModelInfo *mi = CModelInfo::GetModelInfo(m_modelIndex);
+		if(mi) mi->AddRef();
 	}
 }
 
 void
 CEntity::DetachFromRwObject(void)
 {
-	if(m_rwObject)
-		CModelInfo::GetModelInfo(m_modelIndex)->RemoveRef();
+	if(m_rwObject){
+		CBaseModelInfo *mi = CModelInfo::GetModelInfo(m_modelIndex);
+		if(mi) mi->RemoveRef();
+	}
 	m_rwObject = nil;
 	GetMatrix().Detach();
 }
@@ -194,7 +223,8 @@ CEntity::DeleteRwObject(void)
 			RpClumpDestroy((RpClump*)m_rwObject);
 		}
 		m_rwObject = nil;
-		CModelInfo::GetModelInfo(m_modelIndex)->RemoveRef();
+		CBaseModelInfo *mi = CModelInfo::GetModelInfo(m_modelIndex);
+		if(mi) mi->RemoveRef();
 		if(IsBuilding())
 			gBuildings--;
 	}
@@ -663,6 +693,14 @@ CEntity::SetupBigBuilding(void)
 	CSimpleModelInfo *mi;
 
 	mi = (CSimpleModelInfo*)CModelInfo::GetModelInfo(m_modelIndex);
+	// Black Russia leaves gaps in the model list, so the model of the
+	// building can be missing.
+	if(mi == nil){
+		bIsBIGBuilding = true;
+		bStreamingDontDelete = true;
+		bUsesCollision = false;
+		return;
+	}
 	bIsBIGBuilding = true;
 	bStreamingDontDelete = true;
 	bUsesCollision = false;

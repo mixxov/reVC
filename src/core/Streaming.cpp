@@ -481,12 +481,38 @@ CStreaming::LoadCdDirectory(const char *dirname, int n)
 	CFileMgr::CloseFile(fd);
 }
 
+namespace {
+// Black Russia leaves gaps in the model list, so a stream slot can point
+// at a model that was never registered. These helpers keep the streaming
+// code from dereferencing it.
+CBaseModelInfo *StreamModelInfo(int32 streamId)
+{
+	if(streamId < 0 || streamId >= NUMSTREAMINFO)
+		return nil;
+	return CModelInfo::GetModelInfo(streamId);
+}
+
+int32 StreamTxdSlot(int32 streamId)
+{
+	CBaseModelInfo *mi = StreamModelInfo(streamId);
+	return mi ? mi->GetTxdSlot() : -1;
+}
+
+int32 StreamAnimFileIndex(int32 streamId)
+{
+	CBaseModelInfo *mi = StreamModelInfo(streamId);
+	return mi ? mi->GetAnimFileIndex() : -1;
+}
+}
+
 static char*
 GetObjectName(int streamId)
 {
 	static char objname[32];
-	if(streamId < STREAM_OFFSET_TXD)
-		sprintf(objname, "%s.dff", CModelInfo::GetModelInfo(streamId)->GetModelName());
+	if(streamId < STREAM_OFFSET_TXD){
+		CBaseModelInfo *mi = StreamModelInfo(streamId);
+		sprintf(objname, "%s.dff", mi ? mi->GetModelName() : "unknown");
+	}
 	else if(streamId >= STREAM_OFFSET_TXD && streamId < STREAM_OFFSET_COL)
 		sprintf(objname, "%s.txd", CTxdStore::GetTxdName(streamId-STREAM_OFFSET_TXD));
 	else if(streamId >= STREAM_OFFSET_COL && streamId < STREAM_OFFSET_ANIM)
@@ -527,6 +553,14 @@ CStreaming::ConvertBufferToObject(int8 *buf, int32 streamId)
 	if(streamId < STREAM_OFFSET_TXD){
 		// Model
 		mi = CModelInfo::GetModelInfo(streamId);
+		// Black Russia does not ship every vanilla model, so the model info
+		// slot can be empty.
+		if(mi == nil){
+			RemoveModel(streamId);
+			ReRequestModel(streamId);
+			RwStreamClose(stream, &mem);
+			return false;
+		}
 
 		// Txd and anim have to be loaded
 		int animId = mi->GetAnimFileIndex();
@@ -693,8 +727,11 @@ CStreaming::FinishLoadingLargeFile(int8 *buf, int32 streamId)
 	startTime = CTimer::GetCurrentTimeInCycles() / CTimer::GetCyclesPerMillisecond();
 
 	if(ms_aInfoForModel[streamId].m_loadState != STREAMSTATE_STARTED){
-		if(streamId < STREAM_OFFSET_TXD)
-			CModelInfo::GetModelInfo(streamId)->RemoveRef();
+		if(streamId < STREAM_OFFSET_TXD){
+			// The model can be missing in Black Russia.
+			CBaseModelInfo *mi = CModelInfo::GetModelInfo(streamId);
+			if(mi) mi->RemoveRef();
+		}
 		return false;
 	}
 
@@ -705,6 +742,13 @@ CStreaming::FinishLoadingLargeFile(int8 *buf, int32 streamId)
 	if(streamId < STREAM_OFFSET_TXD){
 		// Model
 		mi = CModelInfo::GetModelInfo(streamId);
+		// Black Russia does not ship every vanilla model, so the model info
+		// slot can be empty.
+		if(mi == nil){
+			RwStreamClose(stream, &mem);
+			ms_aInfoForModel[streamId].m_loadState = STREAMSTATE_NOTLOADED;
+			return false;
+		}
 		PUSH_MEMID(MEMID_STREAM_MODELS);
 		CTxdStore::SetCurrentTxd(mi->GetTxdSlot());
 		success = CFileLoader::FinishLoadClumpFile(stream, streamId);
@@ -1001,8 +1045,11 @@ CStreaming::RequestSpecialModel(int32 modelId, const char *modelName, int32 flag
 	int i, n;
 
 	mi = CModelInfo::GetModelInfo(modelId);
-	if(strncasecmp("CSPlay", modelName, 6) == 0){
-		char *curname = CModelInfo::GetModelInfo(MI_PLAYER)->GetModelName();
+	if(mi == nil)
+		return;
+	CBaseModelInfo *playerInfo = CModelInfo::GetModelInfo(MI_PLAYER);
+	if(strncasecmp("CSPlay", modelName, 6) == 0 && playerInfo){
+		char *curname = playerInfo->GetModelName();
 		for(int i = 0; CSnames[i][0]; i++){
 			if(strcasecmp(curname, IGnames[i]) == 0){
 				modelName = CSnames[i];
@@ -1098,8 +1145,11 @@ CStreaming::RemoveModel(int32 id)
 		return;
 
 	if(ms_aInfoForModel[id].m_loadState == STREAMSTATE_LOADED){
-		if(id < STREAM_OFFSET_TXD)
-			CModelInfo::GetModelInfo(id)->DeleteRwObject();
+		if(id < STREAM_OFFSET_TXD){
+			// The model can be missing in Black Russia.
+			CBaseModelInfo *mi = CModelInfo::GetModelInfo(id);
+			if(mi) mi->DeleteRwObject();
+		}
 		else if(id >= STREAM_OFFSET_TXD && id < STREAM_OFFSET_COL)
 			CTxdStore::RemoveTxd(id - STREAM_OFFSET_TXD);
 		else if(id >= STREAM_OFFSET_COL && id < STREAM_OFFSET_ANIM)
@@ -1353,7 +1403,9 @@ CStreaming::RemoveLoadedVehicle(void)
 		if(ms_lastVehicleDeleted == MAXVEHICLESLOADED)
 			ms_lastVehicleDeleted = 0;
 		id = ms_vehiclesLoaded[ms_lastVehicleDeleted];
-		if(id != -1 && CanRemoveModel(id) && CModelInfo::GetModelInfo(id)->GetNumRefs() == 0 &&
+		// The model can be missing in Black Russia.
+		CBaseModelInfo *vehicleInfo = id != -1 ? CModelInfo::GetModelInfo(id) : nil;
+		if(id != -1 && vehicleInfo && CanRemoveModel(id) && vehicleInfo->GetNumRefs() == 0 &&
 		   ms_aInfoForModel[id].m_loadState == STREAMSTATE_LOADED)
 			goto found;
 	}
@@ -1363,7 +1415,7 @@ found:
 	ms_numVehiclesLoaded--;
 	ms_vehiclesLoaded[ms_lastVehicleDeleted] = -1;
 	CVehicleModelInfo* pVehicleInfo = (CVehicleModelInfo*)CModelInfo::GetModelInfo(id);
-	if (pVehicleInfo->m_vehicleClass != -1)
+	if (pVehicleInfo && pVehicleInfo->m_vehicleClass != -1)
 		CCarCtrl::RemoveFromLoadedVehicleArray(id, pVehicleInfo->m_vehicleClass);
 	return true;
 }
@@ -1379,7 +1431,9 @@ CStreaming::RemoveLeastUsedModel(uint32 excludeMask)
 			continue;
 		streamId = si - ms_aInfoForModel;
 		if(streamId < STREAM_OFFSET_TXD){
-			if (CModelInfo::GetModelInfo(streamId)->GetNumRefs() == 0) {
+			// The model can be missing in Black Russia.
+			CBaseModelInfo *mi = CModelInfo::GetModelInfo(streamId);
+			if (mi && mi->GetNumRefs() == 0) {
 				RemoveModel(streamId);
 				return true;
 			}
@@ -1410,8 +1464,10 @@ CStreaming::RemoveAllUnusedModels(void)
 		RemoveLoadedVehicle();
 
 	for(i = NUM_DEFAULT_MODELS; i < MODELINFOSIZE; i++){
+		// The model can be missing in Black Russia.
+		CBaseModelInfo *mi = CModelInfo::GetModelInfo(i);
 		if(ms_aInfoForModel[i].m_loadState == STREAMSTATE_LOADED &&
-		    CModelInfo::GetModelInfo(i)->GetNumRefs() == 0) {
+		    mi && mi->GetNumRefs() == 0) {
 			RemoveModel(i);
 			ms_aInfoForModel[i].m_loadState = STREAMSTATE_NOTLOADED;
 		}
@@ -1434,9 +1490,11 @@ CStreaming::RemoveLoadedZoneModel(void)
 
 	for(i = 0; i < NUMMODELSPERPEDGROUP; i++){
 		int mi = CPopulation::ms_pPedGroups[ms_currentPedGrp].models[i];
-		if(mi != -1 && ms_bIsPedFromPedGroupLoaded[i] &&
+		// The model can be missing in Black Russia.
+		CBaseModelInfo *pedInfo = mi != -1 ? CModelInfo::GetModelInfo(mi) : nil;
+		if(mi != -1 && pedInfo && ms_bIsPedFromPedGroupLoaded[i] &&
 		   HasModelLoaded(mi) &&  CanRemoveModel(mi) &&
-		   CModelInfo::GetModelInfo(mi)->GetNumRefs() == 0){
+		   pedInfo->GetNumRefs() == 0){
 			RemoveModel(CPopulation::ms_pPedGroups[ms_currentPedGrp].models[i]);
 			ms_numPedsLoaded--;
 			ms_bIsPedFromPedGroupLoaded[i] = false;
@@ -1457,18 +1515,18 @@ CStreaming::IsTxdUsedByRequestedModels(int32 txdId)
 	for(si = ms_startRequestedList.m_next; si != &ms_endRequestedList; si = si->m_next){
 		streamId = si - ms_aInfoForModel;
 		if(streamId < STREAM_OFFSET_TXD &&
-		   CModelInfo::GetModelInfo(streamId)->GetTxdSlot() == txdId)
+		   StreamTxdSlot(streamId) == txdId)
 			return true;
 	}
 
 	for(i = 0; i < 4; i++){
 		streamId = ms_channel[0].streamIds[i];
 		if(streamId != -1 && streamId < STREAM_OFFSET_TXD &&
-		   CModelInfo::GetModelInfo(streamId)->GetTxdSlot() == txdId)
+		   StreamTxdSlot(streamId) == txdId)
 			return true;
 		streamId = ms_channel[1].streamIds[i];
 		if(streamId != -1 && streamId < STREAM_OFFSET_TXD &&
-		   CModelInfo::GetModelInfo(streamId)->GetTxdSlot() == txdId)
+		   StreamTxdSlot(streamId) == txdId)
 			return true;
 	}
 
@@ -1485,18 +1543,18 @@ CStreaming::AreAnimsUsedByRequestedModels(int32 animId)
 	for(si = ms_startRequestedList.m_next; si != &ms_endRequestedList; si = si->m_next){
 		streamId = si - ms_aInfoForModel;
 		if(streamId < STREAM_OFFSET_TXD &&
-		   CModelInfo::GetModelInfo(streamId)->GetAnimFileIndex() == animId)
+		   StreamAnimFileIndex(streamId) == animId)
 			return true;
 	}
 
 	for(i = 0; i < 4; i++){
 		streamId = ms_channel[0].streamIds[i];
 		if(streamId != -1 && streamId < STREAM_OFFSET_TXD &&
-		   CModelInfo::GetModelInfo(streamId)->GetAnimFileIndex() == animId)
+		   StreamAnimFileIndex(streamId) == animId)
 			return true;
 		streamId = ms_channel[1].streamIds[i];
 		if(streamId != -1 && streamId < STREAM_OFFSET_TXD &&
-		   CModelInfo::GetModelInfo(streamId)->GetAnimFileIndex() == animId)
+		   StreamAnimFileIndex(streamId) == animId)
 			return true;
 	}
 
@@ -1534,8 +1592,10 @@ CStreaming::AddToLoadedVehiclesList(int32 modelId)
 		// find vehicle we can remove
 		for(i = 0; i < MAXVEHICLESLOADED; i++){
 			id = ms_vehiclesLoaded[ms_lastVehicleDeleted];
-			if(id != -1 && CanRemoveModel(id) &&
-			   CModelInfo::GetModelInfo(id)->GetNumRefs() == 0)
+			// The model can be missing in Black Russia.
+			CBaseModelInfo *vehicleInfo = id != -1 ? CModelInfo::GetModelInfo(id) : nil;
+			if(id != -1 && vehicleInfo && CanRemoveModel(id) &&
+			   vehicleInfo->GetNumRefs() == 0)
 				goto found;
 			ms_lastVehicleDeleted++;
 			if(ms_lastVehicleDeleted == MAXVEHICLESLOADED)
@@ -1805,7 +1865,9 @@ CStreaming::StreamZoneModels(const CVector &pos)
 		for(i = 0; i < NUMMODELSPERPEDGROUP; i++)
 			if(ms_bIsPedFromPedGroupLoaded[i]){
 				oldMI = CPopulation::ms_pPedGroups[ms_currentPedGrp].models[i];
-				if(oldMI != -1 && CModelInfo::GetModelInfo(oldMI)->GetNumRefs() == 0)
+				// The model can be missing in Black Russia.
+				CBaseModelInfo *oldInfo = oldMI != -1 ? CModelInfo::GetModelInfo(oldMI) : nil;
+				if(oldMI != -1 && oldInfo && oldInfo->GetNumRefs() == 0)
 					break;
 			}
 		// And load a new one
@@ -1817,13 +1879,16 @@ CStreaming::StreamZoneModels(const CVector &pos)
 				ms_bIsPedFromPedGroupLoaded[i] = false;
 			ms_bIsPedFromPedGroupLoaded[j] = true;
 			int newMI = CPopulation::ms_pPedGroups[ms_currentPedGrp].models[j];
-			if(newMI != oldMI){
+			// The models can be missing in Black Russia.
+			CBaseModelInfo *newInfo = newMI != -1 ? CModelInfo::GetModelInfo(newMI) : nil;
+			CBaseModelInfo *oldPedInfo = oldMI != -1 ? CModelInfo::GetModelInfo(oldMI) : nil;
+			if(newMI != oldMI && newInfo){
 				RequestModel(newMI, STREAMFLAGS_DEPENDENCY);
-				debug("Request Ped %s\n", CModelInfo::GetModelInfo(newMI)->GetModelName());
+				debug("Request Ped %s\n", newInfo->GetModelName());
 				if(ms_numPedsLoaded == MAXZONEPEDSLOADED){
 					SetModelIsDeletable(oldMI);
 					SetModelTxdIsDeletable(oldMI);
-					debug("Remove Ped %s\n", CModelInfo::GetModelInfo(oldMI)->GetModelName());
+					if(oldPedInfo) debug("Remove Ped %s\n", oldPedInfo->GetModelName());
 				}else
 					ms_numPedsLoaded++;
 				timeBeforeNextLoad = 300;
@@ -2038,12 +2103,13 @@ CStreaming::GetNextFileOnCd(int32 lastPosn, bool priority)
 
 		// request Txds or anims if necessary
 		if(streamId < STREAM_OFFSET_TXD){
-			int txdId = CModelInfo::GetModelInfo(streamId)->GetTxdSlot();
+			// The model can be missing in Black Russia.
+			int txdId = StreamTxdSlot(streamId);
 			if(TxdNotLoaded(txdId)){
 				ReRequestTxd(txdId);
 				continue;
 			}
-			int animId = CModelInfo::GetModelInfo(streamId)->GetAnimFileIndex();
+			int animId = StreamAnimFileIndex(streamId);
 			if(AnimNotLoaded(animId)){
 				ReRequestAnim(animId);
 				continue;
@@ -2665,6 +2731,11 @@ CStreaming::ProcessEntitiesInSectorList(CPtrList &list, float x, float y, float 
 		e->m_scanCode = CWorld::GetCurrentScanCode();
 		if(!e->bStreamingDontDelete && IsAreaVisible(e->m_area) && !e->bDontStream && e->bIsVisible){
 			CTimeModelInfo *mi = (CTimeModelInfo*)CModelInfo::GetModelInfo(e->GetModelIndex());
+			// Black Russia leaves gaps in the model list, and a script can
+			// ask for a model that is not in the cache at all. Then there is
+			// no model info behind the index and it must not be dereferenced.
+			if(mi == nil)
+				continue;
 			if (mi->GetModelType() != MITYPE_TIME || CClock::GetIsTimeInRange(mi->GetTimeOn(), mi->GetTimeOff())) {
 				lodDistSq = sq(mi->GetLargestLodDistance());
 				lodDistSq = Min(lodDistSq, sq(STREAM_DIST));
@@ -2693,6 +2764,11 @@ CStreaming::ProcessEntitiesInSectorList(CPtrList &list, int32 flags)
 		e->m_scanCode = CWorld::GetCurrentScanCode();
 		if(!e->bStreamingDontDelete && IsAreaVisible(e->m_area) && !e->bDontStream && e->bIsVisible){
 			CTimeModelInfo *mi = (CTimeModelInfo*)CModelInfo::GetModelInfo(e->GetModelIndex());
+			// Black Russia leaves gaps in the model list, and a script can
+			// ask for a model that is not in the cache at all. Then there is
+			// no model info behind the index and it must not be dereferenced.
+			if(mi == nil)
+				continue;
 			if (mi->GetModelType() != MITYPE_TIME || CClock::GetIsTimeInRange(mi->GetTimeOn(), mi->GetTimeOff()))
 				RequestModel(e->GetModelIndex(), flags);
 		}

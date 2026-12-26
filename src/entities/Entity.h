@@ -105,10 +105,14 @@ public:
 	uint8 GetStatus() const { return m_status; }
 	void SetStatus(uint8 status) { m_status = status; }
 	// The model of an entity of Black Russia does not always have a model
-	// info of its own, and then it has no collision model either.
+	// info of its own, and then it has no collision model either. Every
+	// caller dereferences the result, so the shared bounding box model is
+	// used instead of a null pointer.
 	CColModel *GetColModel(void) {
 		CBaseModelInfo *mi = CModelInfo::GetModelInfo(m_modelIndex);
-		return mi ? mi->GetColModel() : nil;
+		if(!mi) return &CTempColModels::ms_colModelBBox;
+		CColModel *col = mi->GetColModel();
+		return col ? col : &CTempColModels::ms_colModelBBox;
 	}
 	bool GetIsStatic(void) const { return bIsStatic || bIsStaticWaitingForCollision; }
 	void SetIsStatic(bool state) { bIsStatic = state; }

@@ -12,9 +12,14 @@ CBuilding::ReplaceWithNewModel(int32 id)
 {
 	DeleteRwObject();
 
-	if (CModelInfo::GetModelInfo(m_modelIndex)->GetNumRefs() == 0)
+	// The old model can be missing in Black Russia.
+	CBaseModelInfo *old = CModelInfo::GetModelInfo(m_modelIndex);
+	if (old && old->GetNumRefs() == 0)
 		CStreaming::RemoveModel(m_modelIndex);
-	m_modelIndex = id;
+	// The model index is an int16, so a model id that does not fit into it
+	// would be stored as a negative number and the model would be looked up
+	// at the wrong place.
+	m_modelIndex = (id < 0 || id > 32767) ? -1 : id;
 
 	if(bIsBIGBuilding)
 		if(m_level == LEVEL_GENERIC || m_level == CGame::currLevel)

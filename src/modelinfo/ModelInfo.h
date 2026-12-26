@@ -9,6 +9,7 @@
 #include "ClumpModelInfo.h"
 #include "PedModelInfo.h"
 #include "VehicleModelInfo.h"
+#include "TempColModels.h"
 #include "templates.h"
 
 class CModelInfo
@@ -44,10 +45,12 @@ public:
 	static CBaseModelInfo *GetModelInfo(const char *name, int minIndex, int maxIndex);
 	static CColModel *GetColModel(int id){
 		// Black Russia does not ship every vanilla model, so the model info
-		// slot can be empty. Return nil instead of dereferencing it.
+		// slot can be empty. The callers all dereference the result, so
+		// hand them the shared bounding box model instead of a null pointer.
 		if (id < 0 || id >= MODELINFOSIZE || ms_modelInfoPtrs[id] == nil)
-			return nil;
-		return ms_modelInfoPtrs[id]->GetColModel();
+			return &CTempColModels::ms_colModelBBox;
+		CColModel *col = ms_modelInfoPtrs[id]->GetColModel();
+		return col ? col : &CTempColModels::ms_colModelBBox;
 	}
 
 	static bool IsBoatModel(int32 id);
