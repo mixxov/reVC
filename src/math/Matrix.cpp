@@ -4,6 +4,9 @@ CMatrix::CMatrix(void)
 {
 	m_attachment = nil;
 	m_hasRwMatrix = false;
+	// The values of the matrix are read even when there is no matrix of
+	// its own to read them from, so they are put in order here.
+	SetUnity();
 }
 
 CMatrix::CMatrix(CMatrix const &m)
@@ -60,6 +63,13 @@ CMatrix::Detach(void)
 void
 CMatrix::Update(void)
 {
+	// A matrix of nothing does not have anything to read. The frame of a
+	// wheel is not always there: Black Russia has no plugin of visibility
+	// in its models, so the wheels of a car are not found by their number
+	// and the frame stays empty. Reading the matrix of an empty frame kills
+	// the game, so the values that are already in the matrix are kept.
+	if(!m_attachment)
+		return;
 	GetRight() = m_attachment->right;
 	GetForward() = m_attachment->up;
 	GetUp() = m_attachment->at;

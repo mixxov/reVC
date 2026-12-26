@@ -1752,6 +1752,27 @@ CAutomobile::Teleport(CVector pos)
 	CWorld::Add(this);
 }
 
+/**
+ * The point of a wheel in the space of the car.
+ *
+ * The frame of a wheel is not always there. Black Russia has no plugin of
+ * visibility in its models, so the wheels of a car are not found by their
+ * number and the frame of the wheel stays empty. The matrix of an empty
+ * frame does not exist, and the game dies when it is read, so the matrix
+ * keeps the values it had when the frame is missing.
+ *
+ * The point is only used for the particles under the wheels, so the exact
+ * place of it does not matter much.
+ */
+CVector
+CAutomobile::wheelPoint(int32 component, CMatrix &matrix)
+{
+	RwFrame *frame = m_aCarNodes[component];
+	if(frame != nil)
+		matrix.Attach(RwFrameGetMatrix(frame));
+	return matrix.GetPosition();
+}
+
 void
 CAutomobile::PreRender(void)
 {
@@ -1800,26 +1821,28 @@ CAutomobile::PreRender(void)
 			CMatrix mat;
 			CVector pos;
 
-			mat.Attach(RwFrameGetMatrix(m_aCarNodes[CAR_WHEEL_RB]));
-			pos = mat.GetPosition();
+			// The frame of a wheel is not always there. Black Russia has no
+			// plugin of visibility in its models, so the wheels of a car
+			// are not found by their number, and the frame of the wheel
+			// stays empty. Asking a matrix of an empty frame kills the
+			// game, so the point of the wheel is counted from the car
+			// itself.
+			pos = wheelPoint(CAR_WHEEL_RB, mat);
 			pos.z = 1.5f*m_aWheelPosition[CARWHEEL_REAR_RIGHT];
 			m_aWheelColPoints[CARWHEEL_REAR_RIGHT].point = GetMatrix() * pos;
 			m_aWheelColPoints[CARWHEEL_REAR_RIGHT].surfaceB = SURFACE_DEFAULT;
 
-			mat.Attach(RwFrameGetMatrix(m_aCarNodes[CAR_WHEEL_LB]));
-			pos = mat.GetPosition();
+			pos = wheelPoint(CAR_WHEEL_LB, mat);
 			pos.z = 1.5f*m_aWheelPosition[CARWHEEL_REAR_LEFT];
 			m_aWheelColPoints[CARWHEEL_REAR_LEFT].point = GetMatrix() * pos;
 			m_aWheelColPoints[CARWHEEL_REAR_LEFT].surfaceB = SURFACE_DEFAULT;
 
-			mat.Attach(RwFrameGetMatrix(m_aCarNodes[CAR_WHEEL_RF]));
-			pos = mat.GetPosition();
+			pos = wheelPoint(CAR_WHEEL_RF, mat);
 			pos.z = 1.5f*m_aWheelPosition[CARWHEEL_FRONT_RIGHT];
 			m_aWheelColPoints[CARWHEEL_FRONT_RIGHT].point = GetMatrix() * pos;
 			m_aWheelColPoints[CARWHEEL_FRONT_RIGHT].surfaceB = SURFACE_DEFAULT;
 
-			mat.Attach(RwFrameGetMatrix(m_aCarNodes[CAR_WHEEL_LF]));
-			pos = mat.GetPosition();
+			pos = wheelPoint(CAR_WHEEL_LF, mat);
 			pos.z = 1.5f*m_aWheelPosition[CARWHEEL_FRONT_LEFT];
 			m_aWheelColPoints[CARWHEEL_FRONT_LEFT].point = GetMatrix() * pos;
 			m_aWheelColPoints[CARWHEEL_FRONT_LEFT].surfaceB = SURFACE_DEFAULT;

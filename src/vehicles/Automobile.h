@@ -90,6 +90,11 @@ public:
 	void PreRender(void);
 	void Render(void);
 
+	// The point of a wheel in the space of the car. The frame of the wheel
+	// is not always there, so the point is counted from the car itself when
+	// the frame is missing.
+	CVector wheelPoint(int32 component, CMatrix &matrix);
+
 	// from CPhysical
 	int32 ProcessEntityCollision(CEntity *ent, CColPoint *colpoints);
 
