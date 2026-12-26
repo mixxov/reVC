@@ -118,3 +118,4 @@ adb -s <device> logcat -d -v brief | Select-String 'BRCACHE|BRTRACE|reVC'
 - `git diff --stat` без `--no-pager` может вернуть пустой вывод
 - .NET API (`ZipFile::OpenRead`) не уважает `cd` — только абсолютные пути
 - `if (...) { } | Out-String` — синтаксическая ошибка
+- Повторная проверка доступности Actions: баннер «scale of GitHub Actions usage» ещё активен.
