@@ -19,8 +19,6 @@ jobs:
     # launcher subdirectory of it.
     working_directory: ~/oldrussia
     environment:
-      ANDROID_HOME: /opt/android-sdk
-      ANDROID_SDK_ROOT: /opt/android-sdk
       GRADLE_USER_HOME: ~/.gradle
     steps:
       - checkout
@@ -36,6 +34,26 @@ jobs:
             sdkmanager "ndk;27.2.12479018" "cmake;3.22.1" "platforms;android-35" "build-tools;35.0.0" "platform-tools"
             yes | sdkmanager --licenses > /dev/null || true
 
+      - run:
+          name: Find the Android SDK
+          # The image puts the SDK somewhere and the sdkmanager of the image
+          # knows where it is, so the path is asked from it instead of being
+          # guessed.
+          command: |
+            SDK="$(dirname "$(dirname "$(command -v sdkmanager)")")"
+            if [ ! -d "$SDK/platforms" ]; then
+              for candidate in /opt/android-sdk /usr/local/android-sdk /home/circleci/android-sdk "$ANDROID_HOME" "$ANDROID_SDK_ROOT"; do
+                if [ -n "$candidate" ] && [ -d "$candidate/platforms" ]; then
+                  SDK="$candidate"
+                  break
+                fi
+              done
+            fi
+            echo "export ANDROID_HOME=$SDK" >> "$BASH_ENV"
+            echo "export ANDROID_SDK_ROOT=$SDK" >> "$BASH_ENV"
+            echo "SDK=$SDK"
+            ls "$SDK"
+
       - save_cache:
           key: gradle-v1-{{ checksum "android/launcher/gradle/libs.versions.toml" }}
           paths:
@@ -45,10 +63,8 @@ jobs:
           name: Build the release APK
           command: |
             set -e
-            export ANDROID_HOME=/opt/android-sdk
-            export ANDROID_SDK_ROOT=/opt/android-sdk
             cd android/launcher
-            printf 'sdk.dir=/opt/android-sdk\n' > local.properties
+            printf 'sdk.dir=%s\n' "$ANDROID_HOME" > local.properties
             chmod +x gradlew
             # Only the arm64 device of the player is supported, so the other
             # architectures are not built at all. It saves a lot of build time.
