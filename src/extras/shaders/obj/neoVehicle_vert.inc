@@ -1,5 +1,5 @@
 const char *neoVehicle_vert_src =
-"uniform vec3 u_eye;\n"
+// u_eye comes from header_vert_src as a vec4.
 "uniform vec4 u_reflProps;\n"
 "uniform vec4 u_specDir[5];\n"
 "uniform vec4 u_specColor[5];\n"
@@ -28,7 +28,7 @@ const char *neoVehicle_vert_src =
 "	vec4 Vertex = u_world * vec4(in_pos, 1.0);\n"
 "	gl_Position = u_proj * u_view * Vertex;\n"
 "	vec3 Normal = mat3(u_world) * in_normal;\n"
-"	vec3 viewVec = normalize(u_eye - Vertex.xyz);\n"
+"	vec3 viewVec = normalize(u_eye.xyz - Vertex.xyz);\n"
 
 "	v_tex0 = in_tex0;\n"
 

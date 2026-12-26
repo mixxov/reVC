@@ -1,6 +1,5 @@
 const char *neoGloss_vert_src =
-"uniform vec3 u_eye;\n"
-
+// u_eye comes from header_vert_src as a vec4.
 "VSIN(ATTRIB_POS)	vec3 in_pos;\n"
 
 "VSOUT vec3 v_normal;\n"
@@ -17,7 +16,7 @@ const char *neoGloss_vert_src =
 
 "	v_tex0 = in_tex0;\n"
 
-"	vec3 viewVec = normalize(u_eye - Vertex.xyz);\n"
+"	vec3 viewVec = normalize(u_eye.xyz - Vertex.xyz);\n"
 "	vec3 Light = normalize(viewVec - u_lightDirection[0].xyz);\n"
 "	v_normal = 0.5*(1.0 + vec3(0.0, 0.0, 1.0));    // compress\n"
 "	v_light  = 0.5*(1.0 + Light);                  //\n"

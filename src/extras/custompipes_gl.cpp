@@ -573,7 +573,10 @@ CustomPipeRegisterGL(void)
 
 	u_lightMap = rw::gl3::registerUniform("u_lightMap");
 
-	u_eye = rw::gl3::registerUniform("u_eye");
+	// u_eye is registered by the graphics library as a vec4 (the camera
+	// position in world space); registering it here with no type would
+	// clash with that type in the registry of uniforms.
+	u_eye = rw::gl3::registerUniform("u_eye", rw::gl3::UNIFORM_VEC4);
 	u_reflProps = rw::gl3::registerUniform("u_reflProps");
 	u_specDir = rw::gl3::registerUniform("u_specDir");
 	u_specColor = rw::gl3::registerUniform("u_specColor");
