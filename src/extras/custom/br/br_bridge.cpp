@@ -211,7 +211,7 @@ static void EnsureWheelFrames(RpClump *clump, const char *name)
 	// a model does not have to have one: the box of the atomic is used then.
 	// Without a box the wheels cannot be placed and the model is left alone.
 	float lo[3] = { 1e9f, 1e9f, 1e9f }, hi[3] = { -1e9f, -1e9f, -1e9f };
-	if(RpGeometryGetNumMorphTargets(geometry) > 0){
+	if(geometry->numMorphTargets){
 		RwV3d *verts = RpMorphTargetGetVertices(RpGeometryGetMorphTarget(geometry, 0));
 		if(verts){
 			const int nv = RpGeometryGetNumVertices(geometry);
