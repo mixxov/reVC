@@ -1824,9 +1824,9 @@ CAutomobile::PreRender(void)
 			// The frame of a wheel is not always there. Black Russia has no
 			// plugin of visibility in its models, so the wheels of a car
 			// are not found by their number, and the frame of the wheel
-			// stays empty. Asking a matrix of an empty frame kills the
-			// game, so the point of the wheel is counted from the car
-			// itself.
+			// stays empty. The matrix of an empty frame does not exist, so
+			// the matrix keeps the values it has, and the point of the
+			// wheel is the middle of the car.
 			pos = wheelPoint(CAR_WHEEL_RB, mat);
 			pos.z = 1.5f*m_aWheelPosition[CARWHEEL_REAR_RIGHT];
 			m_aWheelColPoints[CARWHEEL_REAR_RIGHT].point = GetMatrix() * pos;

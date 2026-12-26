@@ -19,6 +19,10 @@ CMatrix::CMatrix(CMatrix const &m)
 CMatrix::CMatrix(RwMatrix *matrix, bool owner)
 {
 	m_attachment = nil;
+	m_hasRwMatrix = false;
+	// The values of the matrix are put in order before the matrix is read,
+	// so they are not left to chance when there is no matrix to read.
+	SetUnity();
 	Attach(matrix, owner);
 }
 

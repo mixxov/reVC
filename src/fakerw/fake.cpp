@@ -99,7 +99,13 @@ RwFrame *RwFrameAddChild(RwFrame * parent, RwFrame * child) { parent->addChild(c
 RwFrame *RwFrameGetParent(const RwFrame * frame) { return frame->getParent(); }
 //RwFrame *RwFrameGetRoot(const RwFrame * frame);
 RwMatrix *RwFrameGetLTM(RwFrame * frame) { return frame->getLTM(); }
-RwMatrix *RwFrameGetMatrix(RwFrame * frame) { return &frame->matrix; }
+// The frame of a wheel is not always there: Black Russia has no plugin of
+// visibility in its models, so the wheels of a car are not found by their
+// number and the frame stays empty. The matrix of the frame is at a fixed
+// place inside it, so the address of a frame of nothing is not nothing
+// but a small number, and the reading of it kills the game. A frame of
+// nothing has no matrix at all, so nothing is returned.
+RwMatrix *RwFrameGetMatrix(RwFrame * frame) { return frame ? &frame->matrix : nil; }
 RwFrame *RwFrameUpdateObjects(RwFrame * frame) { frame->updateObjects(); return frame; }
 RwFrame *RwFrameCreate(void) { return rw::Frame::create(); }
 //RwBool RwFrameInit(RwFrame *frame);
