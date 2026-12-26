@@ -1,0 +1,72 @@
+# CircleCI build of the Android launcher of reVC.
+#
+# The game itself is plain C++ that is built by the CMake of the app module,
+# so the only thing this pipeline does is the Android build of the launcher
+# with the reVC shared library in it.
+#
+# The Black Russia game data is never part of the repository and never part
+# of the APK: the player keeps it on the phone and the launcher copies it
+# into the private storage of the app.
+
+version: 2.1
+
+jobs:
+  build:
+    docker:
+      - image: cimg/android:2024.09.1
+    working_directory: ~/oldrussia/android/launcher
+    environment:
+      ANDROID_HOME: /opt/android-sdk
+      ANDROID_SDK_ROOT: /opt/android-sdk
+      GRADLE_USER_HOME: ~/.gradle
+      # Only the arm64 device of the player is supported, so the other
+      # architectures are not built at all. It saves a lot of build time.
+      ANDROID_ABI: arm64-v8a
+      CCIPAT: false
+    steps:
+      - checkout
+
+      - restore_cache:
+          keys:
+            - gradle-v1-{{ checksum "gradle/libs.versions.toml" }}
+            - gradle-v1-
+
+      - run:
+          name: Install the NDK and the CMake
+          command: |
+            sdkmanager "ndk;27.2.12479018" "cmake;3.22.1" "platforms;android-35" "build-tools;35.0.0" "platform-tools"
+            yes | sdkmanager --licenses > /dev/null || true
+
+      - save_cache:
+          key: gradle-v1-{{ checksum "gradle/libs.versions.toml" }}
+          paths:
+            - ~/.gradle
+
+      - run:
+          name: Build the release APK
+          # The reVC sources are two levels up from the launcher directory.
+          command: |
+            set -e
+            export ANDROID_HOME=/opt/android-sdk
+            export ANDROID_SDK_ROOT=/opt/android-sdk
+            # The build must not try to reach the network for the NDK or for
+            # the CMake, the ones that are installed above are used.
+            printf 'sdk.dir=/opt/android-sdk\n' > local.properties
+            chmod +x gradlew
+            ./gradlew assembleRelease \
+              --no-daemon \
+              -Dorg.gradle.workers.max=2 \
+              -Pandroid.injected.testOnly=false \
+              -Pandroid.injected.build.abi=arm64-v8a
+
+      - store_artifacts:
+          path: app/build/outputs/apk/release/app-release.apk
+          destination: app-release.apk
+
+      - store_test_results:
+          path: app/build/outputs
+
+workflows:
+  build:
+    jobs:
+      - build

@@ -16,8 +16,16 @@
 - город начал грузиться: BR-модели читаются (`br_land_243.mod`,
   `kor_rocks18.mod`, `NRock_ter486.mod`), зоны обрабатываются.
 
-**Найденная причина падения при входе в город** — разбор backtrace из
-`/data/tombstones` (`Fatal signal 11 (SIGSEGV), fault addr 0x1d`):
+## Три причины падения при входе в город
+
+Все три — одна и та же природа: Black Russia **не содержит всех ванильных
+моделей**, и код местами разыменовывал `CModelInfo::GetModelInfo(id)` без
+проверки на `nil`.
+
+### 1. NULL `CBaseModelInfo` в `CObject::Init()` (commit `605b98af`)
+
+Разбор backtrace из `/data/tombstones`
+(`Fatal signal 11 (SIGSEGV), code 1 (SEGV_MAPERR), fault addr 0x1d`):
 
 ```
 #00 CBaseModelInfo::GetModelType()      BaseModelInfo.h:55  <- ldrb w9, [x9, #0x1d]
@@ -33,7 +41,57 @@
 Скрипт создаёт pickup с моделью, которой **нет в кэше Black Russia**
 (`RequestModel: unknown model id 32777` и т.п.). `CModelInfo::GetModelInfo()`
 возвращает для такой модели `nil`, а `CObject::Init()` разыменовывал его
-без проверки → SIGSEGV.
+без проверки → SIGSEGV по адресу `0x1d` (смещение поля `m_type` в
+`CBaseModelInfo`).
+
+### 2. NULL `m_pEntity` в `CPhoneInfo::Update()` (commit `1b86fcfa`)
+
+```
+#00 ... fault addr 0x68   (m_pEntity->m_randomSeed)
+```
+
+Первопричина: `GrabPhone()` индексировал `m_aPhones[-1]` — номер телефона не
+проверялся на границы, и `CPickup` для несуществующего телефона отдавал
+`nil`-энтити. Правки в `src/control/Phones.cpp`: проверки границ номера
+телефона в `GrabPhone()` и `Update()`.
+
+### 3. NULL `CBaseModelInfo` в `CStreaming::ProcessEntitiesInSectorList()`
+
+Символизировано по tombstone:
+
+```
+#00 CBaseModelInfo::GetModelType()            BaseModelInfo.h:55
+#01 CStreaming::ProcessEntitiesInSectorList()  Streaming.cpp:2668
+#02 CStreaming::AddModelsToRequestList()      Streaming.cpp:2644
+#03 CStreaming::Update()                      Streaming.cpp:339
+#04 CGame::Process()                          Game.cpp:909
+```
+
+**Корень проблемы — переполнение `int16 m_modelIndex`.** Дизассемблер
+показывает:
+
+```
+ldrsh  w8, [x27, #0x6a]    ; e->m_modelIndex (int16, знаковый)
+tbnz   w8, #0x1f, ...      ; отрицательное -> NULL
+and    x8, x8, #0xffff     ; беззнаковое расширение -> 32775..65535
+ldr    x20, [x24, x8, lsl #3]  ; ms_modelInfoPtrs[id]
+mov    x20, xzr           ; NULL
+ldrb   w8, [x20, #0x1d]   ; <- CRASH
+```
+
+Модель с id `32775` (её запрашивает скрипт города) записывается в
+`int16 m_modelIndex` как **-32761**. `GetModelInfo()` честно возвращает
+`nil`, но вызывающий код (`ProcessEntitiesInSectorList`) его не проверял.
+
+Исправления:
+- `src/core/config.h`: `MODELINFOSIZE` уменьшен с `32768` до `32767` —
+  это предел `int16`, при `32768` в массив попадал бы мусор;
+- `src/entities/Entity.cpp`: `SetModelIndex()` / `SetModelIndexNoCreate()`
+  отбрасывают id больше `32767` (иначе он бы переполнил `int16`);
+- `src/buildings/Building.cpp`: `CBuilding::ReplaceWithNewModel()` — тот же
+  диапазон;
+- `src/core/Streaming.cpp`: `ProcessEntitiesInSectorList()` (обе
+  перегрузки) проверяют `mi == nil` перед `GetModelType()`.
 
 Игра работает **только с файлами Black Russia**. GTA-данные (`gta_vc.dat`,
 `gta3.img`) не нужны и не запрашиваются.
@@ -98,6 +156,32 @@
    отладочная информация и лог реестра uniform'ов, чтение кэша напрямую с карты
 8. `545ec7e3` — исправление дубликата `u_eye` в кастомных pipe и шейдерах
 9. `64dcfa95` — проверка доступности Actions на форке
+10. `605b98af` — падение №1: NULL `CBaseModelInfo` в `CObject::Init()`
+11. `1b86fcfa` — падение №2: NULL `m_pEntity` в `CPhoneInfo::Update()`
+12. `9c3a5f21` — падение №3: переполнение `int16 m_modelIndex` + проверки `nil`
+    во всём streaming-коде
+
+## Сборка через CircleCI (GitHub Actions на форке отключён)
+
+GitHub отключил Actions на `mixxov/reVC` («scale of GitHub Actions usage»),
+поэтому сборка перенесена на CircleCI.
+
+- Организация CircleCI: `circleci/URkow1AxwPGW8n5tMPYZ9i` (аккаунт
+  `egormixov52@gmail.com`), это CircleCI-native организация, у неё нет
+  «Origin installation», поэтому провайдер — `github_app`.
+- Проект CircleCI: `reVC`, id `c77608db-3a44-4b65-8b9b-5b48c2b47a6b`,
+  slug `circleci/URkow1AxwPGW8n5tMPYZ9i/RdZLo95kYfVCsnYA47KPea`.
+- Definition пайплайна: `android-release`, id
+  `50f868b7-c576-4550-a4db-dab66127c9d7`
+  (`--config-provider github_app --config-file .circleci/config.yml`).
+- Триггер: id `4acefe24-cc40-4cb2-8a2b-5a0865aae33a`, событие `push`
+  (`all-pushes`), репозиторий `mixxov/reVC` (id `1484442308`).
+- Конфиг: `.circleci/config.yml` — образ `cimg/android:2024.09.1`, NDK
+  `27.2.12479018`, CMake `3.22.1`, только `arm64-v8a`, `assembleRelease`
+  с `--no-daemon`.
+
+Токен CircleCI (`CCIPAT_...`) в старом виде (`CCIPRJ_...`) не работает —
+сервер отвечает 401.
 
 ## Исправление падения при входе в город (NULL model info)
 
@@ -110,26 +194,43 @@ Black Russia не содержит всех ванильных моделей. `
 
 | Файл | Что исправлено |
 |---|---|
-| `src/objects/Object.cpp` | `CObject::Init()` — **причина падения**: `GetModelInfo(...)->GetModelType()` |
+| `src/objects/Object.cpp` | `CObject::Init()` — **причина падения №1**: `GetModelInfo(...)->GetModelType()` |
+| `src/objects/Object.cpp` | `CObject::RefModelInfo()` — `AddRef()` без проверки на `nil` |
+| `src/objects/Object.cpp` | `~CObject()` и `CObject::Render()` — `m_nRefModelIndex` без проверки |
 | `src/modelinfo/ModelIndices.h` | `IsGlass()` — `mi->IsBuilding()` без проверки на `nil` |
 | `src/modelinfo/ModelInfo.cpp` | `IsBoatModel/IsBikeModel/IsCarModel/IsHeliModel/IsPlaneModel` |
-| `src/core/Streaming.cpp` | `SetModelIsDeletable`, `SetModelTxdIsDeletable`, `SetMissionDoesntRequireModel`, выбор файлов для загрузки |
+| `src/modelinfo/ModelInfo.h` | `GetColModel()` возвращает общий BBox вместо `nil` |
+| `src/entities/Entity.h` | `GetColModel()` возвращает общий BBox вместо `nil` |
+| `src/entities/Entity.cpp` | `CreateRwObject()`, `AttachToRwObject()`, `DetachFromRwObject()`, `DeleteRwObject()`, `SetupBigBuilding()` |
+| `src/entities/Entity.cpp` | `SetModelIndex()` / `SetModelIndexNoCreate()` — **причина падения №3**: id > 32767 переполнял `int16 m_modelIndex` |
+| `src/buildings/Building.cpp` | `ReplaceWithNewModel()` — тот же диапазон `int16` |
+| `src/core/config.h` | `MODELINFOSIZE` 32768 → **32767** (предел `int16`) |
+| `src/core/Streaming.cpp` | `ProcessEntitiesInSectorList()` — **причина падения №3**: `mi->GetModelType()` без проверки |
+| `src/core/Streaming.cpp` | `RequestModel()`, `RemoveModel()`, `RemoveLoadedVehicle()`, `RemoveLeastUsedModel()`, `RemoveAllUnusedModels()`, `RemoveLoadedZoneModel()`, `LoadFile()`, `FinishLoadClumpFile()`, `GetNextFileOnCd()`, `IsTxdUsedByRequestedModels()`, `AreAnimsUsedByRequestedModels()`, `StreamZoneModels()`, `SetModelIsDeletable()`, `SetModelTxdIsDeletable()`, `SetMissionDoesntRequireModel()`, `RequestSpecialModel()` |
 | `src/entities/Entity.cpp` | `CEntity::PreRender()` — `GetNum2dEffects()` |
 | `src/renderer/Particle.cpp` | `AddSteamsFromGround()` |
 | `src/renderer/Coronas.cpp` | рендер бликов |
 | `src/vehicles/Automobile.cpp` | `SetBumperDamage`, `SetDoorDamage` |
+| `src/control/Phones.cpp` | **причина падения №2**: `GrabPhone()` индексировал `m_aPhones[-1]` |
 
 ## Проверка APK
 
 Локальная release-сборка только `arm64-v8a` (GitHub Actions на форке отключён):
 
 ```
+cd android/launcher
+.\gradlew.bat assembleRelease --offline -Pandroid.injected.testOnly=false -Pandroid.injected.build.abi=arm64-v8a -Dorg.gradle.workers.max=2 --no-daemon
+```
+
+```
 BUILD SUCCESSFUL
-app/build/intermediates/apk/release/app-release.apk   12 204 259 байт
+app/build/intermediates/apk/release/app-release.apk   12 204 819 байт
 lib/arm64-v8a/librevc.so 3 767 976, libSDL2.so, libOpenAL64.so, libmpg123.so
 assets/data/freeroam_miami.scm, assets/models/generic.txd, assets/gamecontrollerdb.txt
 GTA-данных в APK нет
 ```
+
+Тот же APK собирает CircleCI (см. раздел про CircleCI выше).
 
 Проверка на устройстве (TECNO LH7n, Android 14):
 
@@ -142,6 +243,12 @@ adb -s <device> logcat -d -v brief | Select-String 'BRCACHE|BRTRACE|reVC'
 adb -s <device> shell screencap -p /sdcard/shot.png
 adb -s <device> pull /sdcard/shot.png
 ```
+
+`adb devices` показывает mDNS-имя устройства
+(`adb-10629373AL004322-83L3CT (2)._adb-tls-connect._tcp`), IP-порт из
+`adb mdns services` устаревает. Экран в игре альбомный (rotation 1,
+2460x1080), кнопка запуска имеет bounds `[178,931][2273,1071]`, поэтому
+тап по `1225 1001` попадает в неё.
 
 Экран блокируется: `input keyevent KEYCODE_WAKEUP`, `wm dismiss-keyguard`,
 `cmd statusbar collapse`.
@@ -157,11 +264,13 @@ llvm-addr2line.exe -f -C -i -e <unstripped librevc.so> 0x21fb60
 
 ## Осталось
 
-- Включить заново workflow «reVC Android» на `mixxov/reVC` (GitHub отключил
-  его на форке из-за Scale of GitHub Actions Usage; через API с токеном
-  `egormixov52-hash` не включается — нужна сессия владельца `mixxov`).
-- Пересобрать и поставить APK с исправлением NULL model info на устройство,
-  убедиться, что город доходит до игрового экрана.
+- Дождаться сборки CircleCI, поставить APK на устройство, убедиться, что
+  город доходит до игрового экрана (проверить отсутствие `Fatal signal`).
+- Коммиты `1b86fcfa` и `9c3a5f21` не запушены в `mixxov/miami`
+  (remote `origin` = `mrxenginner/reVC`, push в него запрещён) — пушить
+  только так: `git push mixxov miami:miami`.
+- GitHub Actions на `mixxov/reVC` по-прежнему отключён платформой; сборка
+  идёт через CircleCI, отдельная попытка вернуть Actions не нужна.
 
 ## Подводные камни PowerShell
 
