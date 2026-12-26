@@ -79,6 +79,9 @@ CPhoneInfo::Update(void)
 	bool scratchTheCabinet;
 	for(int phoneId = 0; phoneId < m_nScriptPhonesMax; phoneId++) {
 		if (m_aPhones[phoneId].m_visibleToCam) {
+			// A phone whose building is missing has no entity to animate.
+			if (m_aPhones[phoneId].m_pEntity == nil)
+				continue;
 			switch (m_aPhones[phoneId].m_nState) {
 				case PHONE_STATE_ONETIME_MESSAGE_SET:
 				case PHONE_STATE_REPEATED_MESSAGE_SET:
@@ -144,7 +147,8 @@ CPhoneInfo::Update(void)
 			}
 			if (CVector2D(TheCamera.GetPosition() - m_aPhones[phoneId].m_vecPos).MagnitudeSqr() > sq(100.0f))
 				m_aPhones[phoneId].m_visibleToCam = false;
-		} else if (!((CTimer::GetFrameCounter() + m_aPhones[phoneId].m_pEntity->m_randomSeed) % 16)) {
+		} else if (m_aPhones[phoneId].m_pEntity &&
+			!((CTimer::GetFrameCounter() + m_aPhones[phoneId].m_pEntity->m_randomSeed) % 16)) {
 			if (CVector2D(TheCamera.GetPosition() - m_aPhones[phoneId].m_vecPos).MagnitudeSqr() < sq(60.0f))
 				m_aPhones[phoneId].m_visibleToCam = true;
 		}
@@ -187,6 +191,9 @@ CPhoneInfo::HasMessageBeenDisplayed(int phoneId)
 	if (bDisplayingPhoneMessage)
 		return false;
 
+	if (phoneId < 0 || phoneId >= NUMPHONES)
+		return false;
+
 	int state = m_aPhones[phoneId].m_nState;
 
 	return state == PHONE_STATE_REPEATED_MESSAGE_SHOWN_ONCE ||
@@ -197,6 +204,8 @@ CPhoneInfo::HasMessageBeenDisplayed(int phoneId)
 bool
 CPhoneInfo::IsMessageBeingDisplayed(int phoneId)
 {
+	if (phoneId < 0 || phoneId >= NUMPHONES)
+		return false;
 	return pPhoneDisplayingMessages == &m_aPhones[phoneId];
 }
 
@@ -232,6 +241,8 @@ VALIDATESAVEBUF(size)
 void
 CPhoneInfo::SetPhoneMessage_JustOnce(int phoneId, wchar *msg1, wchar *msg2, wchar *msg3, wchar *msg4, wchar *msg5, wchar *msg6)
 {
+	if (phoneId < 0 || phoneId >= NUMPHONES)
+		return;
 	// If there is at least one message, it should be msg1.
 	if (msg1) {
 		m_aPhones[phoneId].m_apMessages[0] = msg1;
@@ -249,6 +260,8 @@ CPhoneInfo::SetPhoneMessage_JustOnce(int phoneId, wchar *msg1, wchar *msg2, wcha
 void
 CPhoneInfo::SetPhoneMessage_Repeatedly(int phoneId, wchar *msg1, wchar *msg2, wchar *msg3, wchar *msg4, wchar *msg5, wchar *msg6)
 {
+	if (phoneId < 0 || phoneId >= NUMPHONES)
+		return;
 	// If there is at least one message, it should be msg1.
 	if (msg1) {
 		m_aPhones[phoneId].m_apMessages[0] = msg1;
@@ -281,7 +294,18 @@ CPhoneInfo::GrabPhone(float xPos, float yPos)
 			nearestPhoneId = phoneId;
 		}
 	}
+	// The Black Russia scripts can call 024A (GrabPhone) at a position where
+	// there is no phone booth at all. Without this check the code below would
+	// index m_aPhones[-1], i.e. read and write outside of the array, and the
+	// garbage picked up as m_pEntity would later be dereferenced in Update().
+	if (nearestPhoneId == -1)
+		return -1;
 	m_aPhones[nearestPhoneId].m_nState = PHONE_STATE_MESSAGE_REMOVED;
+
+	// The script may ask for more phones than the map actually has. Swapping in
+	// m_aPhones[m_nScriptPhonesMax] would run past the end of the array then.
+	if (m_nScriptPhonesMax >= m_nMax || m_nScriptPhonesMax >= NUMPHONES)
+		return -1;
 
 	CPhone oldFirstPhone = m_aPhones[m_nScriptPhonesMax];
 	m_aPhones[m_nScriptPhonesMax] = m_aPhones[nearestPhoneId];
