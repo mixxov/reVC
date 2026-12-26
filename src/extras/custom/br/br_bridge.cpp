@@ -211,7 +211,7 @@ static void EnsureWheelFrames(RpClump *clump, const char *name)
 	// a model does not have to have one: the box of the atomic is used then.
 	// Without a box the wheels cannot be placed and the model is left alone.
 	float lo[3] = { 1e9f, 1e9f, 1e9f }, hi[3] = { -1e9f, -1e9f, -1e9f };
-	if(geometry->numMorphTargets){
+	if(RpGeometryGetNumMorphTargets(geometry) > 0){
 		RwV3d *verts = RpMorphTargetGetVertices(RpGeometryGetMorphTarget(geometry, 0));
 		if(verts){
 			const int nv = RpGeometryGetNumVertices(geometry);
@@ -224,13 +224,15 @@ static void EnsureWheelFrames(RpClump *clump, const char *name)
 		}
 	}
 	if(lo[0] > hi[0]){
-		// no morph target: take the box of the atomic itself
-		RwV3d *mn = atomic ? RpAtomicGetBoundingBoxMin(atomic) : nil;
-		RwV3d *mx = atomic ? RpAtomicGetBoundingBoxMax(atomic) : nil;
-		if(!mn || !mx) return;
-		lo[0] = mn->x; hi[0] = mx->x;
-		lo[1] = mn->y; hi[1] = mx->y;
-		lo[2] = mn->z; hi[2] = mx->z;
+		// The mesh has no morph target, so the sphere around it is used
+		// instead of a box: it gives the size of the car well enough to put
+		// the wheels in the corners of it.
+		RwSphere *sphere = atomic ? RpAtomicGetBoundingSphere(atomic) : nil;
+		if(!sphere) return;
+		const float r = sphere->radius;
+		lo[0] = sphere->center.x - r; hi[0] = sphere->center.x + r;
+		lo[1] = sphere->center.y - r; hi[1] = sphere->center.y + r;
+		lo[2] = sphere->center.z - r; hi[2] = sphere->center.z + r;
 	}
 	const float inset = 0.25f;	// keep wheels off the very corners
 	const float xl = lo[0] + inset, xr = hi[0] - inset;
