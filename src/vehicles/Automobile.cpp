@@ -81,8 +81,15 @@ CAutomobile::CAutomobile(int32 id, uint8 CreatedBy)
 	// model of a vehicle can be missing. Without a model there is no
 	// handling data either, and the first entry is used instead.
 	CVehicleModelInfo *mi = (CVehicleModelInfo*)CModelInfo::GetModelInfo(id);
-	if(mi == nil)
-		mi = (CVehicleModelInfo*)CModelInfo::GetModelInfo(MI_LANDSTAL);
+	if(mi == nil || id > 32767){
+		// A model id that does not fit into the int16 of the entity would
+		// leave the vehicle without a model at all, and the renderer would
+		// ask for the model info of the vehicle and find nothing there.
+		// The first car of the game is used instead.
+		BRLOGW("BRWORLD", "car model %d is not there, the first one is used", id);
+		id = MI_LANDSTAL;
+		mi = (CVehicleModelInfo*)CModelInfo::GetModelInfo(id);
+	}
 	m_fFireBlowUpTimer = 0.0f;
 	m_doingBurnout = 0;
 	bTaxiLight = m_sAllTaxiLights;

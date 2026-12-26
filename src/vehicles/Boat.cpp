@@ -56,8 +56,15 @@ CBoat::CBoat(int mi, uint8 owner) : CVehicle(owner)
 	// Black Russia does not have every model of the vanilla game, so the
 	// model of a vehicle can be missing. Without a model there is no
 	// handling data either, and the first entry is used instead.
-	if(minfo == nil)
-		minfo = (CVehicleModelInfo*)CModelInfo::GetModelInfo(MI_LANDSTAL);
+	if(minfo == nil || mi > 32767){
+		// A model id that does not fit into the int16 of the entity would
+		// leave the boat without a model at all, and the renderer would ask
+		// for the model info of the boat and find nothing there. The first
+		// car of the game is used instead.
+		BRLOGW("BRWORLD", "boat model %d is not there, the first one is used", mi);
+		mi = MI_LANDSTAL;
+		minfo = (CVehicleModelInfo*)CModelInfo::GetModelInfo(mi);
+	}
 	m_vehType = VEHICLE_TYPE_BOAT;
 	m_fAccelerate = 0.0f;
 	m_fBrake = 0.0f;

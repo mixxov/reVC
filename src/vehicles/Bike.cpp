@@ -70,8 +70,15 @@ CBike::CBike(int32 id, uint8 CreatedBy)
 	// Black Russia does not have every model of the vanilla game, so the
 	// model of a vehicle can be missing. Without a model there is no
 	// handling data either, and the first entry is used instead.
-	if(mi == nil)
-		mi = (CVehicleModelInfo*)CModelInfo::GetModelInfo(MI_LANDSTAL);
+	if(mi == nil || id > 32767){
+		// A model id that does not fit into the int16 of the entity would
+		// leave the vehicle without a model at all, and the renderer would
+		// ask for the model info of the vehicle and find nothing there.
+		// The first bike of the game is used instead.
+		BRLOGW("BRWORLD", "bike model %d is not there, the first one is used", id);
+		id = MI_FAGGIO;
+		mi = (CVehicleModelInfo*)CModelInfo::GetModelInfo(id);
+	}
 	switch(id){
 	case MI_ANGEL:
 	case MI_FREEWAY:
