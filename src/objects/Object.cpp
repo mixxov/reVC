@@ -777,8 +777,13 @@ CObject::Init(void)
 	if (GetModelIndex() == MI_BUOY)
 		bTouchingWater = true;
 
-	if (CModelInfo::GetModelInfo(GetModelIndex())->GetModelType() == MITYPE_WEAPON)
-		bIsWeapon = true;
+	// Black Russia does not ship every vanilla model, so the model info slot
+	// of the model of a script created pickup can be empty. Dereferencing it
+	// would crash the game.
+	if (CBaseModelInfo *mi = CModelInfo::GetModelInfo(GetModelIndex())) {
+		if (mi->GetModelType() == MITYPE_WEAPON)
+			bIsWeapon = true;
+	}
 	bIsStreetLight = IsLightObject(GetModelIndex());
 
 	m_area = AREA_EVERYWHERE;

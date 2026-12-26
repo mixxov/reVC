@@ -1,21 +1,39 @@
 # Android-сборка reVC с городом Black Russia
 
-## Статус: игра запускается на телефоне с BR-кэшем; Actions на форке отключён GitHub
+## Статус: игра запускается на телефоне с BR-кэшем; экран рисуется, город грузится
 
 Телефон: TECNO LH7n, Android 14, arm64-v8a. Кэш Black Russia лежит в
 `/sdcard/files` (2.4 ГБ) и читается **напрямую оттуда**, без копирования в
 память приложения.
 
-**Последний собранный APK** — ран `51864345240` (commit `d9304ae7`, release):
+**Проверено на устройстве (локальная сборка release, commit `64dcfa95`):**
 - лаунчер нашёл кэш: «Кэш Black Russia найден в /sdcard/files. Можно запускать.»
+- ошибок шейдера `Symbol 'u_eye' redeclared` больше **нет** — исправление
+  `545ec7e3` работает;
 - игра стартовала, загрузила каталог BR: **42 архива, 58551 файл**,
   `selftest arrow.mod: variant=0, rw=6144 bytes, looksRW=1`
-- загрузила 98 BR-анимаций (97 блоков, 1115 анимаций), процесс жив
-- **но экран белый**: два вершинных шейдера отклонены драйвером
-  `Symbol 'u_eye' redeclared`. Исправление уже закоммичено (`545ec7e3`), но
-  не собрано: GitHub автоматически отключил workflow на этом форке
-  («Workflows are not currently being run on this fork due to the scale of
-  GitHub Actions usage», 258 запусков) и не даёт включить через API.
+- загрузила 98 BR-анимаций (97 блоков, 1115 анимаций), процесс жив;
+- город начал грузиться: BR-модели читаются (`br_land_243.mod`,
+  `kor_rocks18.mod`, `NRock_ter486.mod`), зоны обрабатываются.
+
+**Найденная причина падения при входе в город** — разбор backtrace из
+`/data/tombstones` (`Fatal signal 11 (SIGSEGV), fault addr 0x1d`):
+
+```
+#00 CBaseModelInfo::GetModelType()      BaseModelInfo.h:55  <- ldrb w9, [x9, #0x1d]
+#01 CObject::CObject(int, bool)          Object.cpp:92
+#02 CPickup::GiveUsAPickUpObject(...)   Pickups.cpp:208
+#03 CPickups::GenerateNewOne(...)        Pickups.cpp:896
+#04 CRunningScript::ProcessCommands700To799(int)  Script3.cpp:2008
+#05 CRunningScript::ProcessOneCommand()  Script.cpp:1045
+...
+#12 SDL_main                            sdl2.cpp
+```
+
+Скрипт создаёт pickup с моделью, которой **нет в кэше Black Russia**
+(`RequestModel: unknown model id 32777` и т.п.). `CModelInfo::GetModelInfo()`
+возвращает для такой модели `nil`, а `CObject::Init()` разыменовывал его
+без проверки → SIGSEGV.
 
 Игра работает **только с файлами Black Russia**. GTA-данные (`gta_vc.dat`,
 `gta3.img`) не нужны и не запрашиваются.
@@ -68,19 +86,6 @@
    Исправлено: кастомные pipe регистрируют `u_eye` как `UNIFORM_VEC4`,
    кастомные шейдеры используют `u_eye.xyz` из заголовка библиотеки.
 
-## Проверка на устройстве (adb)
-
-```
-adb -s <device> shell appops set com.revc.game MANAGE_EXTERNAL_STORAGE allow
-adb -s <device> logcat -c
-adb -s <device> shell am start -n com.revc.game/.MainActivity
-adb -s <device> shell input tap 1225 1001   # кнопка «ЗАПУСТИТЬ ИГРУ»
-adb -s <device> logcat -d -v brief | Select-String 'BRCACHE|BRTRACE|reVC'
-```
-
-Экран блокируется: `input keyevent KEYCODE_WAKEUP`, `wm dismiss-keyguard`,
-`cmd statusbar collapse`.
-
 ## Что сделано (основные коммиты)
 
 1. `65198d8e` — инфраструктура Android из upstream + Android-стриминг города BR
@@ -92,24 +97,71 @@ adb -s <device> logcat -d -v brief | Select-String 'BRCACHE|BRTRACE|reVC'
 7. `39f5f3b3`, `b0bac8c9`, `d9304ae7` — единый поиск корня кэша (`br_root`),
    отладочная информация и лог реестра uniform'ов, чтение кэша напрямую с карты
 8. `545ec7e3` — исправление дубликата `u_eye` в кастомных pipe и шейдерах
+9. `64dcfa95` — проверка доступности Actions на форке
 
-## Проверка APK (из артефакта CI `51864345240`)
+## Исправление падения при входе в город (NULL model info)
 
-`librevc.so` arm64-v8a — 6.9 MB, armeabi-v7a — 4.67 MB.
+Black Russia не содержит всех ванильных моделей. `CModelInfo::GetModelInfo(id)`
+возвращает `nil` для отсутствующей модели (`ms_modelInfoPtrs[id] == nil`).
+Скрипты города BR создают pickup'ы с такими id (`RequestModel: unknown model id`),
+и код разыменовывал `nil` без проверки.
 
-Символы: `SDL_main` ✓, `JNI_OnLoad` ✓,
-`Java_org_libsdl_app_SDLActivity_nativeSetupJNI` **отсутствует** ✓.
+Изменённые файлы (librw не тронут):
 
-Ассеты в APK: `assets/data/freeroam_miami.scm`, `assets/models/generic.txd`,
-`assets/gamecontrollerdb.txt`, шрифты/контроллеры/тексты. GTA-данных нет ✓.
+| Файл | Что исправлено |
+|---|---|
+| `src/objects/Object.cpp` | `CObject::Init()` — **причина падения**: `GetModelInfo(...)->GetModelType()` |
+| `src/modelinfo/ModelIndices.h` | `IsGlass()` — `mi->IsBuilding()` без проверки на `nil` |
+| `src/modelinfo/ModelInfo.cpp` | `IsBoatModel/IsBikeModel/IsCarModel/IsHeliModel/IsPlaneModel` |
+| `src/core/Streaming.cpp` | `SetModelIsDeletable`, `SetModelTxdIsDeletable`, `SetMissionDoesntRequireModel`, выбор файлов для загрузки |
+| `src/entities/Entity.cpp` | `CEntity::PreRender()` — `GetNum2dEffects()` |
+| `src/renderer/Particle.cpp` | `AddSteamsFromGround()` |
+| `src/renderer/Coronas.cpp` | рендер бликов |
+| `src/vehicles/Automobile.cpp` | `SetBumperDamage`, `SetDoorDamage` |
+
+## Проверка APK
+
+Локальная release-сборка только `arm64-v8a` (GitHub Actions на форке отключён):
+
+```
+BUILD SUCCESSFUL
+app/build/intermediates/apk/release/app-release.apk   12 204 259 байт
+lib/arm64-v8a/librevc.so 3 767 976, libSDL2.so, libOpenAL64.so, libmpg123.so
+assets/data/freeroam_miami.scm, assets/models/generic.txd, assets/gamecontrollerdb.txt
+GTA-данных в APK нет
+```
+
+Проверка на устройстве (TECNO LH7n, Android 14):
+
+```
+adb -s <device> shell appops set com.revc.game MANAGE_EXTERNAL_STORAGE allow
+adb -s <device> logcat -c
+adb -s <device> shell am start -n com.revc.game/.MainActivity
+adb -s <device> shell input tap 1225 1010   # кнопка «ЗАПУСТИТЬ ИГРУ»
+adb -s <device> logcat -d -v brief | Select-String 'BRCACHE|BRTRACE|reVC'
+adb -s <device> shell screencap -p /sdcard/shot.png
+adb -s <device> pull /sdcard/shot.png
+```
+
+Экран блокируется: `input keyevent KEYCODE_WAKEUP`, `wm dismiss-keyguard`,
+`cmd statusbar collapse`.
+
+Чтобы поймать backtrace: `adb logcat -v brief > log.txt` в файл **до** запуска
+(буфер logcat переполняется, и падение теряется).
+
+Символизация backtrace (unstripped `librevc.so` + `llvm-addr2line`):
+
+```
+llvm-addr2line.exe -f -C -i -e <unstripped librevc.so> 0x21fb60
+```
 
 ## Осталось
 
 - Включить заново workflow «reVC Android» на `mixxov/reVC` (GitHub отключил
   его на форке из-за Scale of GitHub Actions Usage; через API с токеном
   `egormixov52-hash` не включается — нужна сессия владельца `mixxov`).
-- Собрать коммит `545ec7e3` в CI, поставить release APK, проверить что
-  экран больше не белый и город рисуется.
+- Пересобрать и поставить APK с исправлением NULL model info на устройство,
+  убедиться, что город доходит до игрового экрана.
 
 ## Подводные камни PowerShell
 
@@ -118,4 +170,5 @@ adb -s <device> logcat -d -v brief | Select-String 'BRCACHE|BRTRACE|reVC'
 - `git diff --stat` без `--no-pager` может вернуть пустой вывод
 - .NET API (`ZipFile::OpenRead`) не уважает `cd` — только абсолютные пути
 - `if (...) { } | Out-String` — синтаксическая ошибка
+- `cd` внутри `shell` с `.\gradlew.bat` не работает → использовать `workdir`
 - Повторная проверка доступности Actions: баннер «scale of GitHub Actions usage» ещё активен.

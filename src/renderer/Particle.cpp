@@ -2517,9 +2517,13 @@ CEntity::AddSteamsFromGround(CVector *unused)
 	C2dEffect *effect;
 	CVector pos;
 
-	n = CModelInfo::GetModelInfo(GetModelIndex())->GetNum2dEffects();
+	// Black Russia does not ship every vanilla model, so the model info slot
+	// can be empty.
+	CBaseModelInfo *mi = CModelInfo::GetModelInfo(GetModelIndex());
+	if(!mi) return;
+	n = mi->GetNum2dEffects();
 	for(i = 0; i < n; i++){
-		effect = CModelInfo::GetModelInfo(GetModelIndex())->Get2dEffect(i);
+		effect = mi->Get2dEffect(i);
 		if(effect->type != EFFECT_PARTICLE)
 			continue;
 

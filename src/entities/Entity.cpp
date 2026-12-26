@@ -338,7 +338,10 @@ CEntity::HasPreRenderEffects(void)
 void
 CEntity::PreRender(void)
 {
-	if (CModelInfo::GetModelInfo(GetModelIndex())->GetNum2dEffects() != 0)
+	CBaseModelInfo *mi = CModelInfo::GetModelInfo(GetModelIndex());
+	// Black Russia does not ship every vanilla model, so the model info slot
+	// can be empty.
+	if (mi && mi->GetNum2dEffects() != 0)
 		ProcessLightsForEntity();
 
 	if(!bHasPreRenderEffects)

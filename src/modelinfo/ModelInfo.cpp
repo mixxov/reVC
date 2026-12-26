@@ -270,36 +270,41 @@ CModelInfo::GetModelInfo(const char *name, int minIndex, int maxIndex)
 bool
 CModelInfo::IsBoatModel(int32 id)
 {
-	return GetModelInfo(id)->GetModelType() == MITYPE_VEHICLE &&
-		((CVehicleModelInfo*)GetModelInfo(id))->m_vehicleType == VEHICLE_TYPE_BOAT;
+	CBaseModelInfo *mi = GetModelInfo(id);
+	return mi != nil && mi->GetModelType() == MITYPE_VEHICLE &&
+		((CVehicleModelInfo*)mi)->m_vehicleType == VEHICLE_TYPE_BOAT;
 }
 
 bool
 CModelInfo::IsBikeModel(int32 id)
 {
-	return GetModelInfo(id)->GetModelType() == MITYPE_VEHICLE &&
-		((CVehicleModelInfo*)GetModelInfo(id))->m_vehicleType == VEHICLE_TYPE_BIKE;
+	CBaseModelInfo *mi = GetModelInfo(id);
+	return mi != nil && mi->GetModelType() == MITYPE_VEHICLE &&
+		((CVehicleModelInfo*)mi)->m_vehicleType == VEHICLE_TYPE_BIKE;
 }
 
 bool
 CModelInfo::IsCarModel(int32 id)
 {
-	return GetModelInfo(id)->GetModelType() == MITYPE_VEHICLE &&
-		((CVehicleModelInfo*)GetModelInfo(id))->m_vehicleType == VEHICLE_TYPE_CAR;
+	CBaseModelInfo *mi = GetModelInfo(id);
+	return mi != nil && mi->GetModelType() == MITYPE_VEHICLE &&
+		((CVehicleModelInfo*)mi)->m_vehicleType == VEHICLE_TYPE_CAR;
 }
 
 bool
 CModelInfo::IsHeliModel(int32 id)
 {
-	return GetModelInfo(id)->GetModelType() == MITYPE_VEHICLE &&
-		((CVehicleModelInfo*)GetModelInfo(id))->m_vehicleType == VEHICLE_TYPE_HELI;
+	CBaseModelInfo *mi = GetModelInfo(id);
+	return mi != nil && mi->GetModelType() == MITYPE_VEHICLE &&
+		((CVehicleModelInfo*)mi)->m_vehicleType == VEHICLE_TYPE_HELI;
 }
 
 bool
 CModelInfo::IsPlaneModel(int32 id)
 {
-	return GetModelInfo(id)->GetModelType() == MITYPE_VEHICLE &&
-		((CVehicleModelInfo*)GetModelInfo(id))->m_vehicleType == VEHICLE_TYPE_PLANE;
+	CBaseModelInfo *mi = GetModelInfo(id);
+	return mi != nil && mi->GetModelType() == MITYPE_VEHICLE &&
+		((CVehicleModelInfo*)mi)->m_vehicleType == VEHICLE_TYPE_PLANE;
 }
 
 void

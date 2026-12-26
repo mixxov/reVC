@@ -1580,7 +1580,10 @@ void
 CStreaming::SetModelIsDeletable(int32 id)
 {
 	ms_aInfoForModel[id].m_flags &= ~STREAMFLAGS_DONT_REMOVE;
-	if ((id >= STREAM_OFFSET_TXD && id < STREAM_OFFSET_COL || CModelInfo::GetModelInfo(id)->GetModelType() != MITYPE_VEHICLE) &&
+	// Black Russia does not ship every vanilla model, so the model info slot
+	// can be empty.
+	CBaseModelInfo *mi = CModelInfo::GetModelInfo(id);
+	if ((id >= STREAM_OFFSET_TXD && id < STREAM_OFFSET_COL || !mi || mi->GetModelType() != MITYPE_VEHICLE) &&
 	   (ms_aInfoForModel[id].m_flags & STREAMFLAGS_SCRIPTOWNED) == 0){
 		if(ms_aInfoForModel[id].m_loadState != STREAMSTATE_LOADED)
 			RemoveModel(id);
@@ -1592,14 +1595,17 @@ CStreaming::SetModelIsDeletable(int32 id)
 void
 CStreaming::SetModelTxdIsDeletable(int32 id)
 {
-	SetModelIsDeletable(CModelInfo::GetModelInfo(id)->GetTxdSlot() + STREAM_OFFSET_TXD);
+	CBaseModelInfo *mi = CModelInfo::GetModelInfo(id);
+	if(!mi) return;
+	SetModelIsDeletable(mi->GetTxdSlot() + STREAM_OFFSET_TXD);
 }
 
 void
 CStreaming::SetMissionDoesntRequireModel(int32 id)
 {
 	ms_aInfoForModel[id].m_flags &= ~STREAMFLAGS_SCRIPTOWNED;
-	if ((id >= STREAM_OFFSET_TXD || CModelInfo::GetModelInfo(id)->GetModelType() != MITYPE_VEHICLE) &&
+	CBaseModelInfo *mi = CModelInfo::GetModelInfo(id);
+	if ((id >= STREAM_OFFSET_TXD || !mi || mi->GetModelType() != MITYPE_VEHICLE) &&
 	   (ms_aInfoForModel[id].m_flags & STREAMFLAGS_DONT_REMOVE) == 0){
 		if(ms_aInfoForModel[id].m_loadState != STREAMSTATE_LOADED)
 			RemoveModel(id);
@@ -2144,10 +2150,15 @@ CStreaming::RequestModelStream(int32 ch)
 
 		// Can't load certain combinations of files together
 		if(streamId < STREAM_OFFSET_TXD){
-			if (havePed && CModelInfo::GetModelInfo(streamId)->GetModelType() == MITYPE_PED ||
-			    haveBigFile && CModelInfo::GetModelInfo(streamId)->GetModelType() == MITYPE_VEHICLE ||
-			    TxdNotLoaded(CModelInfo::GetModelInfo(streamId)->GetTxdSlot()) ||
-			    AnimNotLoaded(CModelInfo::GetModelInfo(streamId)->GetAnimFileIndex()))
+			// Black Russia does not ship every vanilla model, so the model info
+			// slot can be empty.
+			CBaseModelInfo *mi = CModelInfo::GetModelInfo(streamId);
+			if (!mi)
+				break;
+			if (havePed && mi->GetModelType() == MITYPE_PED ||
+			    haveBigFile && mi->GetModelType() == MITYPE_VEHICLE ||
+			    TxdNotLoaded(mi->GetTxdSlot()) ||
+			    AnimNotLoaded(mi->GetAnimFileIndex()))
 				break;
 		}else{
 			if(haveBigFile && size > 200)
@@ -2165,9 +2176,10 @@ CStreaming::RequestModelStream(int32 ch)
 			break;
 		}
 		if(streamId < STREAM_OFFSET_TXD){
-			if (CModelInfo::GetModelInfo(streamId)->GetModelType() == MITYPE_PED)
+			CBaseModelInfo *mi = CModelInfo::GetModelInfo(streamId);
+			if (mi && mi->GetModelType() == MITYPE_PED)
 				havePed = 1;
-			if (CModelInfo::GetModelInfo(streamId)->GetModelType() == MITYPE_VEHICLE)
+			if (mi && mi->GetModelType() == MITYPE_VEHICLE)
 				haveBigFile = 1;
 		}else{
 			if(size > 200)
@@ -2225,7 +2237,8 @@ CStreaming::ProcessLoadingChannel(int32 ch)
 				continue;
 
 			cdsize = ms_aInfoForModel[id].GetCdSize();
-			if(id < STREAM_OFFSET_TXD && CModelInfo::GetModelInfo(id)->GetModelType() == MITYPE_VEHICLE &&
+			CBaseModelInfo *mi = CModelInfo::GetModelInfo(id);
+			if(id < STREAM_OFFSET_TXD && mi && mi->GetModelType() == MITYPE_VEHICLE &&
 			   ms_numVehiclesLoaded >= desiredNumVehiclesLoaded &&
 			   !RemoveLoadedVehicle() &&
 			   (CanRemoveModel(id) || GetAvailableVehicleSlot() == -1)){
@@ -2233,8 +2246,8 @@ CStreaming::ProcessLoadingChannel(int32 ch)
 				RemoveModel(id);
 				if(!CanRemoveModel(id))
 					ReRequestModel(id);
-				else if(CTxdStore::GetNumRefs(CModelInfo::GetModelInfo(id)->GetTxdSlot()) == 0)
-					RemoveTxd(CModelInfo::GetModelInfo(id)->GetTxdSlot());
+				else if(CTxdStore::GetNumRefs(mi->GetTxdSlot()) == 0)
+					RemoveTxd(mi->GetTxdSlot());
 			}else{
 				MakeSpaceFor(cdsize * CDSTREAM_SECTOR_SIZE);
 				ConvertBufferToObject(&ms_pStreamingBuffer[ch][ms_channel[ch].offsets[i]*CDSTREAM_SECTOR_SIZE],

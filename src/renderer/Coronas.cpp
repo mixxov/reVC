@@ -743,9 +743,13 @@ CEntity::ProcessLightsForEntity(void)
 	flashTimer2 = 0;
 	flashTimer3 = 0;
 
-	n = CModelInfo::GetModelInfo(GetModelIndex())->GetNum2dEffects();
+	// Black Russia does not ship every vanilla model, so the model info slot
+	// can be empty.
+	CBaseModelInfo *mi = CModelInfo::GetModelInfo(GetModelIndex());
+	if(!mi) return;
+	n = mi->GetNum2dEffects();
 	for(i = 0; i < n; i++, flashTimer1 += 0x80, flashTimer2 += 0x100, flashTimer3 += 0x200){
-		effect = CModelInfo::GetModelInfo(GetModelIndex())->Get2dEffect(i);
+		effect = mi->Get2dEffect(i);
 
 		switch(effect->type){
 		case EFFECT_LIGHT:

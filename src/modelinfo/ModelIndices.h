@@ -482,7 +482,9 @@ inline bool
 IsGlass(int16 id)
 {
 	CSimpleModelInfo *mi = (CSimpleModelInfo*)CModelInfo::GetModelInfo(id);
-	return mi->IsBuilding() && (mi->m_isCodeGlass || mi->m_isArtistGlass);
+	// Black Russia does not ship every vanilla model, so the model info slot
+	// can be empty.
+	return mi != nil && mi->IsBuilding() && (mi->m_isCodeGlass || mi->m_isArtistGlass);
 }
 
 inline bool
