@@ -74,9 +74,26 @@ jobs:
               -Pandroid.injected.testOnly=false \
               -Pandroid.injected.build.abi=arm64-v8a
 
+      - run:
+          name: Collect the APK
+          # The APK of this project ends up in the intermediates directory
+          # and not in the outputs one, so it is copied to a place of its own
+          # and the artifacts are taken from there.
+          command: |
+            set -e
+            mkdir -p ~/artifacts
+            find android/launcher/app/build -name 'app-release.apk' -print
+            APK="$(find android/launcher/app/build -name 'app-release.apk' | head -n 1)"
+            if [ -z "$APK" ]; then
+              echo "The APK was not built"
+              exit 1
+            fi
+            cp "$APK" ~/artifacts/app-release.apk
+            ls -l ~/artifacts
+
       - store_artifacts:
-          path: android/launcher/app/build/outputs/apk/release/app-release.apk
-          destination: app-release.apk
+          path: ~/artifacts
+          destination: apk
 
 workflows:
   build:
