@@ -1467,6 +1467,14 @@ main(int argc, char *argv[])
             // STORAGE_ROOT env var fallback CdStream_posix.cpp already had.
             StorageRootBuffer = getenv("STORAGE_ROOT");
 #endif
+        } else if(strcmp(argv[i], "--server") == 0 && i + 1 < argc) {
+            // The server the player has chosen in the launcher. The game
+            // has no server of its own, so the name of it is kept for the
+            // save of the player.
+            setenv("REVC_SERVER", argv[i+1], 1);
+        } else if(strcmp(argv[i], "--player") == 0 && i + 1 < argc) {
+            // The name of the player from the profile of the launcher.
+            setenv("REVC_PLAYER", argv[i+1], 1);
         }
     }
 

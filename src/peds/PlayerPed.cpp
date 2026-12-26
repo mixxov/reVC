@@ -1,5 +1,7 @@
 #include "common.h"
 
+#include <cstdlib>
+
 #include "RwHelper.h"
 #include "PlayerPed.h"
 #include "Wanted.h"
@@ -176,6 +178,20 @@ CPlayerPed::SetupPlayerPed(int32 index)
 #ifdef FIX_BUGS
 	player->RegisterReference((CEntity**)&CWorld::Players[index].m_pPed);
 #endif
+
+	// The launcher of the game knows the name of the player and the server
+	// he has chosen, and passes them to the engine. The name is used when
+	// the game is saved, so the player is the same one when he comes back.
+	const char *playerName = getenv("REVC_PLAYER");
+	if(playerName != nil && *playerName != '\0'){
+		strncpy(CWorld::Players[index].m_aPlayerName, playerName, sizeof(CWorld::Players[index].m_aPlayerName) - 1);
+		CWorld::Players[index].m_aPlayerName[sizeof(CWorld::Players[index].m_aPlayerName) - 1] = '\0';
+	}
+	const char *server = getenv("REVC_SERVER");
+	if(server != nil && *server != '\0'){
+		BRLOGI("BRWORLD", "player %s enters the server %s",
+		       CWorld::Players[index].m_aPlayerName, server);
+	}
 
 	player->SetOrientation(0.0f, 0.0f, 0.0f);
 

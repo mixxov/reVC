@@ -25,6 +25,7 @@ namespace br {
 // app-private storage of this launcher is both slow and pointless when it
 // is already on the card. The engine reads it there directly.
 static const char *const kCandidates[] = {
+	"/sdcard/Android/data/com.oldrussia.launcher/files",
 	"/sdcard/Android/data/com.revc.game/files",
 	"/sdcard/reVC",
 	"/sdcard/files",
