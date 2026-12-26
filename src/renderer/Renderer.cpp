@@ -138,7 +138,14 @@ CRenderer::RenderOneRoad(CEntity *e)
 	else
 #endif
 	{
-		PUSH_RENDERGROUP(CModelInfo::GetModelInfo(e->GetModelIndex())->GetModelName());
+		// The model of the entity may have no model info of its own, see
+		// SetupEntityVisibility. Without one there is no name to put the
+		// render group under, so the entity is simply not drawn.
+		CBaseModelInfo *mi = CModelInfo::GetModelInfo(e->GetModelIndex());
+		if(mi == nil)
+			return;
+
+		PUSH_RENDERGROUP(mi->GetModelName());
 
 		e->Render();
 
@@ -193,7 +200,13 @@ CRenderer::RenderOneNonRoad(CEntity *e)
 	}
 #endif
 
-	PUSH_RENDERGROUP(CModelInfo::GetModelInfo(e->GetModelIndex())->GetModelName());
+	// The model of the entity may have no model info of its own, see
+	// SetupEntityVisibility.
+	CBaseModelInfo *modelInfo = CModelInfo::GetModelInfo(e->GetModelIndex());
+	if(modelInfo == nil)
+		return;
+
+	PUSH_RENDERGROUP(modelInfo->GetModelName());
 
 	resetLights = e->SetupLighting();
 
@@ -242,7 +255,12 @@ CRenderer::RenderFirstPersonVehicle(void)
 	RwRenderStateSet(rwRENDERSTATEFOGENABLE, (void*)FALSE);
 }
 
-inline bool IsRoad(CEntity *e) { return e->IsBuilding() && ((CSimpleModelInfo*)CModelInfo::GetModelInfo(e->GetModelIndex()))->m_wetRoadReflection; }
+inline bool IsRoad(CEntity *e) {
+	// The model of the entity may have no model info of its own, see
+	// SetupEntityVisibility.
+	CBaseModelInfo *mi = CModelInfo::GetModelInfo(e->GetModelIndex());
+	return e->IsBuilding() && mi && ((CSimpleModelInfo*)mi)->m_wetRoadReflection;
+}
 
 void
 CRenderer::RenderRoads(void)
@@ -409,6 +427,11 @@ CRenderer::RenderOneBuilding(CEntity *ent, float camdist)
 	assert(RwObjectGetType(ent->m_rwObject) == rpATOMIC);
 	RpAtomic *atomic = (RpAtomic*)ent->m_rwObject;
 	CSimpleModelInfo *mi = (CSimpleModelInfo*)CModelInfo::GetModelInfo(ent->GetModelIndex());
+
+	// The model of the building may have no model info of its own, see
+	// SetupEntityVisibility.
+	if(mi == nil)
+		return;
 
 	int pass = PASS_BLEND;
 	if(mi->m_additive)	// very questionable
@@ -654,7 +677,10 @@ enum Visbility
 // i.e. we have to draw even at the wrong time if
 //   other != -1 && CModelInfo::GetModelInfo(other)->GetRwObject() == nil
 
-#define OTHERUNAVAILABLE (other != -1 && CModelInfo::GetModelInfo(other)->GetRwObject() == nil)
+// The other model of a time object may have no model info of its own, see
+// SetupEntityVisibility. Such a model is never there to be drawn, so it is
+// treated as one that is not loaded yet.
+#define OTHERUNAVAILABLE (other != -1 && (!CModelInfo::GetModelInfo(other) || CModelInfo::GetModelInfo(other)->GetRwObject() == nil))
 #define CANTIMECULL (!OTHERUNAVAILABLE)
 
 int32
@@ -664,6 +690,14 @@ CRenderer::SetupEntityVisibility(CEntity *ent)
 	CTimeModelInfo *ti;
 	int32 other;
 	float dist;
+
+	// The model of an entity of Black Russia does not always have a model
+	// info of its own: the .ide file leaves gaps in the list, and a model
+	// id that does not fit into the int16 of the entity becomes -1. There
+	// is nothing to draw then, and reading the type of a model info that
+	// is not there kills the game.
+	if(mi == nil)
+		return VIS_INVISIBLE;
 
 	bool request = true;
 	if(mi->GetModelType() == MITYPE_TIME){
@@ -841,6 +875,11 @@ CRenderer::SetupBigBuildingVisibility(CEntity *ent)
 	CTimeModelInfo *ti;
 	int32 other;
 
+	// The model of the building may have no model info of its own, see
+	// SetupEntityVisibility.
+	if(mi == nil)
+		return VIS_INVISIBLE;
+
 	if(!IsAreaVisible(ent->m_area))
 		return VIS_INVISIBLE;
 
@@ -882,7 +921,8 @@ CRenderer::SetupBigBuildingVisibility(CEntity *ent)
 		if(nonLOD->GetModelType() == MITYPE_TIME){
 			ti = (CTimeModelInfo*)nonLOD;
 			other = ti->GetOtherTimeModel();
-			if(other != -1 && CModelInfo::GetModelInfo(other)->GetRwObject())
+			CBaseModelInfo *otherInfo = other != -1 ? CModelInfo::GetModelInfo(other) : nil;
+			if(otherInfo && otherInfo->GetRwObject())
 				return VIS_INVISIBLE;
 		}
 	}
@@ -1664,6 +1704,10 @@ CRenderer::ShouldModelBeStreamed(CEntity *ent, const CVector &campos)
 	if(!IsAreaVisible(ent->m_area))
 		return false;
 	CTimeModelInfo *mi = (CTimeModelInfo *)CModelInfo::GetModelInfo(ent->GetModelIndex());
+	// The model of the entity may have no model info of its own, see
+	// SetupEntityVisibility.
+	if(mi == nil)
+		return false;
 	if(mi->GetModelType() == MITYPE_TIME)
 		if(!CClock::GetIsTimeInRange(mi->GetTimeOn(), mi->GetTimeOff()))
 			return false;
