@@ -67,23 +67,53 @@ extern "C" void glShaderSource(unsigned int shader, int count,
 {
     typedef void (*ShaderSource)(unsigned int, int, const char *const *, const int *);
     ShaderSource real = (ShaderSource)dlsym(RTLD_NEXT, "glShaderSource");
+
+    // A duplicate declaration of u_eye in a shader makes the driver reject
+    // it with "Symbol 'u_eye' redeclared", and the game draws a blank
+    // screen. The library is not ours to change, so the duplicate is taken
+    // out of the text before it is handed to the driver. Only the second
+    // and further uniform declarations are blanked out; the newlines stay
+    // so that the line numbers in the log of the driver do not shift.
+    const char *decl = "uniform vec4 u_eye";
+    bool seenEye = false;
+    const char **copy = nullptr;
+    const char **patched = string;
     for (int i = 0; i < count; i++) {
         const char *s = string[i];
         if (!s) continue;
-        int eyes = 0;
         const char *p = s;
-        while ((p = strstr(p, "u_eye")) != nullptr) {
-            eyes++;
-            p += 5;
+        while ((p = strstr(p, decl)) != nullptr) {
+            // Only a real declaration, not a use of the name.
+            const char *end = p + strlen(decl);
+            while (*end == ' ' || *end == '\t') end++;
+            if (*end == ';') {
+                if (seenEye) {
+                    if (!copy) {
+                        copy = new const char*[count]();
+                        for (int j = 0; j < count; j++)
+                            copy[j] = string[j] ? strdup(string[j]) : nullptr;
+                        patched = copy;
+                    }
+                    char *target = const_cast<char*>(copy[i]) + (p - s);
+                    for (const char *q = p; q <= end; q++)
+                        if (*q != '\n') *target++ = ' ';
+                } else {
+                    seenEye = true;
+                }
+            }
+            p += strlen(decl);
         }
-        if (eyes > 0 || i < 2)
-            __android_log_print(ANDROID_LOG_INFO, "BRTRACE",
-                                "glShaderSource shader=%u block=%d/%d len=%d u_eye=%d head=%.120s",
-                                shader, i, count,
-                                length ? length[i] : -1, eyes, s);
+        __android_log_print(ANDROID_LOG_INFO, "BRTRACE",
+                            "glShaderSource shader=%u block=%d/%d len=%d head=%.100s",
+                            shader, i, count, length ? length[i] : -1, s);
     }
     if (real)
-        real(shader, count, string, length);
+        real(shader, count, patched, nullptr);
+    if (copy) {
+        for (int i = 0; i < count; i++)
+            free(const_cast<char*>(copy[i]));
+        delete[] copy;
+    }
 }
 
 // The launcher used to hand the game path over through a JNI call of its own.
