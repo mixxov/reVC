@@ -34,6 +34,7 @@ long _dwOperatingSystemVersion;
 
 #if defined ANDROID
 #include <jni.h>
+#include "TouchHud.h"
 #include "JavaWrapper.h"
 extern char* StorageRootBuffer;
 
@@ -882,6 +883,16 @@ Java_org_libsdl_app_SDLActivity_nativeAddLook(JNIEnv*, jclass, jfloat dx, jfloat
     // the mouse in the engine, so the look of the touch goes the same way.
     mouseRelX += (int)dx;
     mouseRelY += (int)dy;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_org_libsdl_app_SDLActivity_nativeHudState(JNIEnv*, jclass, jboolean stick, jfloat scx, jfloat scy,
+                                               jfloat kx, jfloat ky, jfloat kr, jboolean pressed,
+                                               jfloat bx, jfloat by, jfloat br)
+{
+    // Where the finger is on the screen: the HUD of the game draws the
+    // controls with the textures of the interface right there.
+    TouchHudState(stick, scx, scy, kx, ky, kr, pressed, bx, by, br);
 }
 #endif
 

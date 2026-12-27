@@ -5350,6 +5350,7 @@ CPed::SetLanding(void)
 
 	CAnimBlendAssociation *fallAssoc = RpAnimBlendClumpGetAssociation(GetClump(), ANIM_STD_FALL);
 	CAnimBlendAssociation *landAssoc;
+	BRLOGI("BRTRACE", "landing: fall assoc %p", (void *)fallAssoc);
 
 	if (fallAssoc && bIsDrowning)
 		return;
@@ -5371,6 +5372,7 @@ CPed::SetLanding(void)
 		landAssoc = CAnimManager::AddAnimation(GetClump(), ASSOCGRP_STD, ANIM_STD_FALL_LAND);
 		DMAudio.PlayOneShot(m_audioEntityId, SOUND_FALL_LAND, 1.0f);
 	}
+	BRLOGI("BRTRACE", "landing: land assoc %p", (void *)landAssoc);
 
 	// The Black Russia cache has no Vice City animation blocks, so there
 	// is no association to attach the landing callback to. Without one the
@@ -9186,6 +9188,7 @@ CPed::SetJump(void)
 		SetStoredState();
 		SetPedState(PED_JUMP);
 		CAnimBlendAssociation *jumpAssoc = CAnimManager::BlendAnimation(GetClump(), ASSOCGRP_STD, ANIM_STD_JUMP_LAUNCH, 8.0f);
+		BRLOGI("BRTRACE", "jump: launch association %p", (void *)jumpAssoc);
 		// The launch animation is not in the Black Russia cache: the launch
 		// is the callback at the end of it, so without the animation the
 		// ped would stand in the jump state forever. Launch at once then.
@@ -9204,6 +9207,7 @@ CPed::FinishLaunchCB(CAnimBlendAssociation *animAssoc, void *arg)
 
 	if (ped->m_nPedState != PED_JUMP)
 		return;
+	BRLOGI("BRTRACE", "jump: launch finished, assoc %p, gliding", (void *)animAssoc);
 
 	CVector forward(0.09f * ped->GetForward() + ped->GetPosition());
 	forward.z += CModelInfo::GetColModel(ped->GetModelIndex())->spheres[2].center.z + 0.35f;

@@ -2086,7 +2086,12 @@ CCollision::ProcessColModels(const CMatrix &matrixA, CColModel &modelA,
 		spherepoints[i].normal = Multiply3x3(matrixB, spherepoints[i].normal);
 	}
 
-	// And the same thing for the lines in A
+	// And the same thing for the lines in A. The caller may pass nil for
+	// the line points and distances when it does not care about them (the
+	// ped collision check does), and the tests would write through the
+	// nil pointers and kill the game. The results of the line tests do
+	// not reach the caller anyway, so they are skipped.
+	if(linedists != nil && linepoints != nil){
 	for(i = 0; i < numLinesA; i++){
 		aCollided[i] = false;
 
@@ -2117,6 +2122,7 @@ CCollision::ProcessColModels(const CMatrix &matrixA, CColModel &modelA,
 			linepoints[j].point = matrixB * linepoints[j].point;
 			linepoints[j].normal = Multiply3x3(matrixB, linepoints[j].normal);
 		}
+	}
 
 	return numCollisions;	// sphere collisions
 #endif

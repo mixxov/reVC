@@ -864,7 +864,16 @@ CCam::KeepTrackOfTheSpeed(const CVector &source, const CVector &target, const CV
 bool
 CCam::Using3rdPersonMouseCam(void) 
 {
+#ifdef ANDROID
+	// The touch HUD of the launcher plays with the classic controls: the
+	// player turns toward the stick and walks. The camera of the third
+	// person still follows the mouse and stays where a touch on the right
+	// half of the screen turned it, but it must not make the player face
+	// it and strafe, which this switch turns on everywhere else.
+	return false;
+#else
 	return CCamera::m_bUseMouse3rdPerson && Mode == MODE_FOLLOWPED;
+#endif
 }
 
 bool
@@ -1530,7 +1539,8 @@ CCam::Process_FollowPedWithMouse(const CVector &CameraTarget, float TargetOrient
 
 	GetVectorsReadyForRW();
 
-	if(((CPed*)CamTargetEntity)->CanStrafeOrMouseControl() && CDraw::FadeValue < 250 &&
+	if(Using3rdPersonMouseCam() &&
+	   ((CPed*)CamTargetEntity)->CanStrafeOrMouseControl() && CDraw::FadeValue < 250 &&
 	   (TheCamera.GetFadingDirection() != FADE_OUT || CDraw::FadeValue <= 100) &&
 	   !CPad::GetPad(0)->IsPlayerControlsDisabledBy(PLAYERCONTROL_PLAYERINFO)){
 		float Heading = Front.Heading();

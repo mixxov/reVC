@@ -25,6 +25,7 @@
 #include "main.h"
 #include "General.h"
 #include "VarConsole.h"
+#include "TouchHud.h"
 
 #if defined(FIX_BUGS)
 	#define SCREEN_SCALE_X_FIX(a) SCREEN_SCALE_X(a)
@@ -1429,6 +1430,12 @@ void CHud::Draw()
 			BigMessageInUse[2] = 0.0f;
 		}
 	}
+
+#ifdef ANDROID
+	// The touch controls of the launcher are drawn with the textures of the
+	// Black Russia interface, on top of everything else of the HUD.
+	DrawTouchHud();
+#endif
 }
 
 void CHud::DrawAfterFade()
@@ -2087,3 +2094,128 @@ CHud::ResetWastedText(void)
 	m_BigMessage[2][0] = 0;
 	m_BigMessage[0][0] = 0;
 }
+
+#ifdef ANDROID
+// The touch controls of the launcher: the joystick of hud2_movebg,
+// hud2_movestick and hud2_move_pointer, and the button of hud2_sprint that
+// runs when held and jumps when tapped. The geometry comes from the
+// launcher in units of the screen, so it lands where the finger is
+// whatever the size of the window.
+static CSprite2d touchSprint;
+static CSprite2d touchMoveBg;
+static CSprite2d touchMoveStick;
+static CSprite2d touchMovePointer;
+static bool touchHudTextures;
+static bool touchStick;
+static float touchStickCX, touchStickCY, touchKnobX, touchKnobY, touchKnobR;
+static bool touchPressed;
+static float touchButtonX, touchButtonY, touchButtonR;
+// The tiredness shown on the button follows the real one smoothly, and the
+// pointer keeps the last direction of the stick when the stick is centred.
+static float touchTiredShown;
+static float touchPointerDirX = 0.0f, touchPointerDirY = -1.0f;
+
+void
+TouchHudState(bool stick, float scx, float scy, float kx, float ky, float kr,
+              bool pressed, float bx, float by, float br)
+{
+	touchStick = stick;
+	touchStickCX = scx;
+	touchStickCY = scy;
+	touchKnobX = kx;
+	touchKnobY = ky;
+	touchKnobR = kr;
+	touchPressed = pressed;
+	touchButtonX = bx;
+	touchButtonY = by;
+	touchButtonR = br;
+}
+
+// The part of the button below the level is painted over with the colour:
+// horizontal strips of the circle, narrow enough to look round.
+static void
+FillCircleFromBottom(float cx, float cy, float r, float level, const CRGBA &col)
+{
+	if(level <= 0.0f)
+		return;
+	if(level > 1.0f)
+		level = 1.0f;
+	float yf = cy + r - 2.0f * r * level;	// the top of the painted part
+	const int strips = 20;
+	float step = (cy + r - yf) / strips;
+	for(int i = 0; i < strips; i++){
+		float ym = yf + step * (i + 0.5f);
+		float dy = ym - cy;
+		float half = dy * dy < r * r ? Sqrt(r * r - dy * dy) : 0.0f;
+		if(half <= 0.0f)
+			continue;
+		CSprite2d::DrawRect(CRect(cx - half, ym - step * 0.5f, cx + half, ym + step * 0.5f), col);
+	}
+}
+
+void
+DrawTouchHud(void)
+{
+	if(!touchHudTextures){
+		touchHudTextures = true;
+		touchSprint.SetTexture("hud2_sprint");
+		touchMoveBg.SetTexture("hud2_movebg");
+		touchMoveStick.SetTexture("hud2_movestick");
+		touchMovePointer.SetTexture("hud2_move_pointer");
+		// The names of the joystick differ between versions of the cache.
+		if(!touchMoveBg.m_pTexture)
+			touchMoveBg.SetTexture("hud2_move_bg");
+		if(!touchMoveStick.m_pTexture)
+			touchMoveStick.SetTexture("hud2_move_stick");
+		BRLOGI("BRTRACE", "touch hud textures: sprint=%p movebg=%p stick=%p pointer=%p",
+		       (void *)touchSprint.m_pTexture, (void *)touchMoveBg.m_pTexture,
+		       (void *)touchMoveStick.m_pTexture, (void *)touchMovePointer.m_pTexture);
+	}
+	float W = SCREEN_WIDTH, H = SCREEN_HEIGHT;
+	CRGBA col(255, 255, 255, 255);
+	if(touchStick && touchKnobR > 0.0f){
+		float cx = touchStickCX * W, cy = touchStickCY * H;
+		float kr = touchKnobR * W;
+		// The background of the joystick is a circle of the zone the finger
+		// may reach, the stick inside it is small.
+		float bgR = kr * 2.9f;
+		touchMoveBg.Draw(cx - bgR, cy - bgR, bgR * 2.0f, bgR * 2.0f, col);
+		touchMoveStick.Draw(touchKnobX * W - kr, touchKnobY * H - kr, kr * 2.0f, kr * 2.0f, col);
+		// The pointer rides the border of the joystick in the direction of
+		// the stick, and stays there when the stick comes back to the centre.
+		float dx = touchKnobX * W - cx, dy = touchKnobY * H - cy;
+		float dist = Sqrt(dx * dx + dy * dy);
+		if(dist > kr * 0.2f){
+			touchPointerDirX = dx / dist;
+			touchPointerDirY = dy / dist;
+		}
+		if(touchMovePointer.m_pTexture){
+			float pr = bgR * 0.34f;
+			float px = cx + touchPointerDirX * bgR;
+			float py = cy + touchPointerDirY * bgR;
+			touchMovePointer.Draw(px - pr, py - pr, pr * 2.0f, pr * 2.0f, col);
+		}
+	}
+	float bx = touchButtonX * W, by = touchButtonY * H;
+	float br = touchButtonR * W;
+	CRGBA bcol = touchPressed ? CRGBA(255, 255, 255, 255) : CRGBA(255, 255, 255, 235);
+	// The tiredness of the player paints the button green from the bottom up:
+	// the stamina runs from its maximum down to the minus of it, and the
+	// lower it is the more of the button is painted.
+	CPlayerPed *player = FindPlayerPed();
+	if(player && player->m_fMaxStamina > 0.0f){
+		float tired = (player->m_fMaxStamina - player->m_fCurrentStamina) / (2.0f * player->m_fMaxStamina);
+		touchTiredShown += (Clamp(tired, 0.0f, 1.0f) - touchTiredShown) * 0.08f;
+	}else
+		touchTiredShown = 0.0f;
+	// The runner on the button must look the way he does in the game, so the
+	// picture is reflected as in a mirror: the left and the right columns
+	// trade their u. The order of the coordinates is u0,v0 u1,v0 u3,v3 u2,v2
+	// for the corners top-left, top-right, bottom-left, bottom-right.
+	touchSprint.SetVertices(CRect(bx - br, by - br, bx + br, by + br), bcol, bcol, bcol, bcol,
+	                        1.0f, 0.0f,   0.0f, 0.0f,   1.0f, 1.0f,   0.0f, 1.0f);
+	touchSprint.SetRenderState();
+	RwIm2DRenderPrimitive(rwPRIMTYPETRIFAN, CSprite2d::GetVertices(), 4);
+	FillCircleFromBottom(bx, by, br, touchTiredShown, CRGBA(70, 200, 90, 150));
+}
+#endif
