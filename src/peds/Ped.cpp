@@ -5372,9 +5372,14 @@ CPed::SetLanding(void)
 		DMAudio.PlayOneShot(m_audioEntityId, SOUND_FALL_LAND, 1.0f);
 	}
 
-	landAssoc->SetFinishCallback(PedLandCB, this);
+	// The Black Russia cache has no Vice City animation blocks, so there
+	// is no association to attach the landing callback to. Without one the
+	// ped would stay in the landing state forever, waiting for a callback
+	// that can never come.
+	if(landAssoc != nil)
+		landAssoc->SetFinishCallback(PedLandCB, this);
 	bIsInTheAir = false;
-	bIsLanding = true;
+	bIsLanding = landAssoc != nil;
 }
 
 void

@@ -129,6 +129,10 @@ CAnimBlendAssociation::SetBlend(float amount, float delta)
 void
 CAnimBlendAssociation::SetFinishCallback(void (*cb)(CAnimBlendAssociation*, void*), void *arg)
 {
+	// The Black Russia cache has no Vice City animation blocks, so an
+	// association can be nothing when an animation is asked for.
+	if(this == nil)
+		return;
 	callbackType = CB_FINISH;
 	callback = cb;
 	callbackArg = arg;
@@ -137,6 +141,8 @@ CAnimBlendAssociation::SetFinishCallback(void (*cb)(CAnimBlendAssociation*, void
 void
 CAnimBlendAssociation::SetDeleteCallback(void (*cb)(CAnimBlendAssociation*, void*), void *arg)
 {
+	if(this == nil)
+		return;
 	callbackType = CB_DELETE;
 	callback = cb;
 	callbackArg = arg;
