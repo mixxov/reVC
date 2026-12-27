@@ -854,6 +854,37 @@ void _InputConsumeMouseRelative(int *dx, int *dy)
     mouseRelX = mouseRelY = 0;
 }
 
+// The touch HUD of the launcher. The stick is analog (-128..128, up is
+// negative) and is applied to the pad in CPad::UpdatePads; the look is in
+// pixels since the last call and goes the way of the mouse.
+static int16 g_touchStickX = 0, g_touchStickY = 0;
+
+void _InputApplyTouchStick(CControllerState &state)
+{
+    if (g_touchStickX != 0 || g_touchStickY != 0) {
+        state.LeftStickX = g_touchStickX;
+        state.LeftStickY = g_touchStickY;
+    }
+}
+
+#if defined ANDROID
+extern "C" JNIEXPORT void JNICALL
+Java_org_libsdl_app_SDLActivity_nativeSetStick(JNIEnv*, jclass, jint x, jint y)
+{
+    g_touchStickX = (int16)x;
+    g_touchStickY = (int16)y;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_org_libsdl_app_SDLActivity_nativeAddLook(JNIEnv*, jclass, jfloat dx, jfloat dy)
+{
+    // The camera of the third person is turned by the relative motion of
+    // the mouse in the engine, so the look of the touch goes the same way.
+    mouseRelX += (int)dx;
+    mouseRelY += (int)dy;
+}
+#endif
+
 void psPostRWinit(void)
 {
     RwVideoMode vm;
@@ -1778,6 +1809,16 @@ main(int argc, char *argv[])
 #ifdef PS2_MENU
                         gGameState = GS_INIT_PLAYING_GAME;
 #else
+#if BR_ASSETS
+                        // The launcher starts the game right away: the Black
+                        // Russia cache has no front end of the original game,
+                        // so with BR_NO_FRONTEND the world is loaded at once.
+                        if (br::GetCatalog().ArchiveCount() && getenv("BR_NO_FRONTEND")) {
+                            gGameState = GS_INIT_PLAYING_GAME;
+                            TRACE("gGameState = GS_INIT_PLAYING_GAME (BR, no front end);");
+                            break;
+                        }
+#endif
                         gGameState = GS_INIT_FRONTEND;
                         TRACE("gGameState = GS_INIT_FRONTEND;");
 #endif

@@ -893,6 +893,8 @@ CMouseControllerState CMousePointerStateHelper::GetMouseSetUp()
 #ifdef LIBRW_SDL2
 bool _InputMouseIsRelative(void);
 void _InputConsumeMouseRelative(int *dx, int *dy);
+// The touch stick of the launcher's HUD, in the place of the left stick.
+void _InputApplyTouchStick(CControllerState &state);
 #endif
 
 void CPad::UpdateMouse()
@@ -2076,6 +2078,12 @@ void CPad::Update(int16 pad)
 	{
 		NewState = ReconcileTwoControllersInput(PCTempKeyState, PCTempJoyState);
 		NewState = ReconcileTwoControllersInput(PCTempMouseState, NewState);
+#ifdef LIBRW_SDL2
+		// The touch stick of the launcher's HUD moves the player the way
+		// the left stick of a gamepad does: the further it is pushed, the
+		// faster the walk, and the full push is a run.
+		_InputApplyTouchStick(NewState);
+#endif
 	}
 
 	PCTempJoyState.Clear();
