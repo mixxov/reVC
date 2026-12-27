@@ -33,8 +33,18 @@ long _dwOperatingSystemVersion;
 #include "MemoryMgr.h"
 
 #if defined ANDROID
+#include <jni.h>
 #include "JavaWrapper.h"
 extern char* StorageRootBuffer;
+
+// The touch HUD of the launcher is shown while the world is played, and
+// the touches of the main menu go to the SDL frontend as usual.
+extern "C" JNIEXPORT jboolean JNICALL
+Java_org_libsdl_app_SDLActivity_nativeIsPlaying(JNIEnv*, jclass)
+{
+	return (gGameState == GS_PLAYING_GAME && !FrontEndMenuManager.m_bMenuActive)
+		? JNI_TRUE : JNI_FALSE;
+}
 #endif
 
 #if BR_ASSETS
