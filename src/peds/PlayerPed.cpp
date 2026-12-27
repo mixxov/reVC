@@ -57,7 +57,18 @@ CPlayerPed::~CPlayerPed()
 CPlayerPed::CPlayerPed(void) : CPed(PEDTYPE_PLAYER1)
 {
 	m_fMoveSpeed = 0.0f;
-	SetModelIndex(MI_PLAYER);
+	// The Black Russia cache has no model 0 (the Vice City player), so the
+	// player wears model 122 (DNB2) from the peds of the city instead.
+	// The model can be chosen from the launcher with REVC_PLAYER_MODEL.
+	uint32 playerModel = 122;
+	const char *envModel = getenv("REVC_PLAYER_MODEL");
+	if(envModel != nil && *envModel != '\0'){
+		char *end = nil;
+		unsigned long value = strtoul(envModel, &end, 10);
+		if(end != envModel && *end == '\0' && value <= 32767)
+			playerModel = (uint32)value;
+	}
+	SetModelIndex(playerModel);
 #ifdef FIX_BUGS
 	m_fCurrentStamina = m_fMaxStamina = 150.0f;
 #endif
