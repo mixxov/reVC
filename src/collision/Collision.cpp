@@ -891,6 +891,10 @@ CCollision::ProcessVerticalLineTriangle(const CColLine &line,
 	const CompressedVector *verts, const CColTriangle &tri, const CColTrianglePlane &plane,
 	CColPoint &point, float &mindist, CStoredCollPoly *poly)
 {
+	// Black Russia collision models sometimes list triangles without any
+	// vertices to go with them. There is nothing to check in that case.
+	if(verts == nil)
+		return false;
 #ifdef VU_COLLISION
 	// not used in favour of optimized loops
 	bool res = ProcessLineTriangle(line, verts, tri, plane, point, mindist);
@@ -1104,6 +1108,10 @@ CCollision::ProcessLineTriangle(const CColLine &line,
 	const CompressedVector *verts, const CColTriangle &tri, const CColTrianglePlane &plane,
 	CColPoint &point, float &mindist, CStoredCollPoly *poly)
 {
+	// Black Russia collision models sometimes list triangles without any
+	// vertices to go with them. There is nothing to check in that case.
+	if(verts == nil)
+		return false;
 #ifdef VU_COLLISION
 	// not used in favour of optimized loops
 	VuTriangle vutri;
@@ -1222,6 +1230,10 @@ CCollision::ProcessSphereTriangle(const CColSphere &sphere,
 	const CompressedVector *verts, const CColTriangle &tri, const CColTrianglePlane &plane,
 	CColPoint &point, float &mindistsq)
 {
+	// Black Russia collision models sometimes list triangles without any
+	// vertices to go with them. There is nothing to check in that case.
+	if(verts == nil)
+		return false;
 #ifdef VU_COLLISION
 	// not used in favour of optimized loops
 	VuTriangle vutri;
