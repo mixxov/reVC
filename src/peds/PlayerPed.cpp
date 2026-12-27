@@ -395,6 +395,10 @@ CPlayerPed::SetRealMoveAnim(void)
 				}
 				m_nWaitTimer = CTimer::GetTimeInMilliseconds() + CGeneral::GetRandomNumberInRange(2500, 4000);
 			}
+			// The Black Russia cache does not have every animation of the
+			// original game, so there can be nothing to blend to.
+			if (!curIdleAssoc)
+				return;
 			curIdleAssoc->blendAmount = 0.0f;
 			curIdleAssoc->blendDelta = 8.0f;
 
@@ -410,6 +414,8 @@ CPlayerPed::SetRealMoveAnim(void)
 
 				m_nWaitTimer = CTimer::GetTimeInMilliseconds() + CGeneral::GetRandomNumberInRange(2500, 4000);
 			}
+			if (!curIdleAssoc)
+				return;
 
 			if ((m_fCurrentStamina > 0.0f || bIsAimingGun) && curIdleAssoc->animId == ANIM_STD_IDLE_TIRED) {
 				CAnimManager::BlendAnimation(GetClump(), m_animGroup, ANIM_STD_IDLE, 4.0f);
@@ -459,10 +465,15 @@ CPlayerPed::SetRealMoveAnim(void)
 			}
 			if (!curWalkAssoc) {
 				curWalkAssoc = CAnimManager::AddAnimation(GetClump(), m_animGroup, ANIM_STD_WALK);
+				// Nothing to walk with: the animation is not in the cache.
+				if (!curWalkAssoc)
+					return;
 				curWalkAssoc->blendAmount = 0.0f;
 			}
 			if (!curRunAssoc) {
 				curRunAssoc = CAnimManager::AddAnimation(GetClump(), m_animGroup, ANIM_STD_RUN);
+				if (!curRunAssoc)
+					return;
 				curRunAssoc->blendAmount = 0.0f;
 			}
 			if (curWalkStartAssoc && !(curWalkStartAssoc->IsRunning())) {
@@ -493,6 +504,12 @@ CPlayerPed::SetRealMoveAnim(void)
 						else
 							runStopAnim = ANIM_STD_RUNSTOP2;
 						CAnimBlendAssociation* newRunStopAssoc = CAnimManager::AddAnimation(GetClump(), ASSOCGRP_STD, runStopAnim);
+						// The stop animation is not in the cache, so the
+						// sprint is simply dropped.
+						if (!newRunStopAssoc) {
+							curSprintAssoc->flags |= ASSOC_DELETEFADEDOUT;
+							curSprintAssoc->blendDelta = -1000.0f;
+						} else {
 						newRunStopAssoc->blendAmount = 1.0f;
 						newRunStopAssoc->SetDeleteCallback(RestoreHeadingRateCB, this);
 						m_headingRate = 0.0f;
@@ -504,6 +521,7 @@ CPlayerPed::SetRealMoveAnim(void)
 						curRunAssoc->flags &= ~ASSOC_RUNNING;
 						curRunAssoc->blendAmount = 0.0f;
 						curRunAssoc->blendDelta = 0.0f;
+						}
 
 					} else if (curSprintAssoc->blendDelta >= 0.0f) { // this condition is absent on mobile
 						// Stop sprinting when tired
@@ -2076,6 +2094,10 @@ CPlayerPed::PlayIdleAnimations(CPad *padUsed)
 				while (lastAnim == anim);
 
 				assoc = CAnimManager::BlendAnimation(GetClump(), idleAnims[anim].groupId, idleAnims[anim].animId, 8.0f);
+				// The Black Russia cache does not have every idle animation
+				// of the original game, so there can be nothing to play.
+				if(assoc == nil)
+					return;
 				assoc->flags |= ASSOC_IDLE;
 				lastAnim = anim;
 				lastTime = sinceLastInput;
