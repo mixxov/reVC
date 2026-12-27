@@ -82,8 +82,10 @@ RwTexture *LoadBtxAsTexture(const char *name)
 		stem.resize(stem.size() - 4);
 	std::vector<uint8_t> raw;
 		if(!GetCatalog().Read((stem + ".btx").c_str(), raw)) {
+			// Only the counter is kept: the missing names are logged once
+			// in the summary, and a line per texture floods logcat on the
+			// phone until it drops every line of the engine.
 			failedTextures++;
-			BRLOG("%s.btx: not found in catalog", name);
 			return nullptr;
 		}
 	BtxInfo info;

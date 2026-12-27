@@ -809,7 +809,15 @@ CStreaming::RequestModel(int32 id, int32 flags)
 	// contain it, or the model pool ran out) must not be dereferenced:
 	// mi->GetTxdSlot() would read through a NULL pointer.
 	if(id < 0 || id >= MODELINFOSIZE || !CModelInfo::GetModelInfo(id)){
-		BRLOGW("BRWORLD", "RequestModel: unknown model id %d", id);
+		// Every id is reported once: the same ids are asked for every
+		// frame, and a line per request floods logcat on the phone until
+		// it drops every line of the engine.
+		static bool reported[MODELINFOSIZE];
+		int slot = (id < 0 || id >= MODELINFOSIZE) ? 0 : id;
+		if(!reported[slot]){
+			reported[slot] = true;
+			BRLOGW("BRWORLD", "RequestModel: unknown model id %d", id);
+		}
 		return;
 	}
 

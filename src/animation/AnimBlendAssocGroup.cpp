@@ -204,6 +204,17 @@ CAnimBlendAssocGroup::CreateAssociations(const char *blockName, RpClump *clump, 
 		CAnimBlendHierarchy *hier = CAnimManager::GetAnimation(animNames[i], animBlock);
 		if(hier == nil){
 			debug("ANIM: block %s has no animation %s\n", blockName, animNames[i]);
+			// The missing clips are collected in a file next to the cache as
+			// well: logcat on the phone drops the lines of the engine long
+			// before anyone reads them.
+			if(const char *root = getenv("STORAGE_ROOT")){
+				char path[512];
+				snprintf(path, sizeof(path), "%s/missing_anims.txt", root);
+				if(FILE *f = fopen(path, "a")){
+					fprintf(f, "%s: %s\n", blockName, animNames[i]);
+					fclose(f);
+				}
+			}
 			continue;
 		}
 		assocList[numAssociations].Init(clump, hier);

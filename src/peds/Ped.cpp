@@ -9186,7 +9186,13 @@ CPed::SetJump(void)
 		SetStoredState();
 		SetPedState(PED_JUMP);
 		CAnimBlendAssociation *jumpAssoc = CAnimManager::BlendAnimation(GetClump(), ASSOCGRP_STD, ANIM_STD_JUMP_LAUNCH, 8.0f);
-		jumpAssoc->SetFinishCallback(FinishLaunchCB, this);
+		// The launch animation is not in the Black Russia cache: the launch
+		// is the callback at the end of it, so without the animation the
+		// ped would stand in the jump state forever. Launch at once then.
+		if(jumpAssoc)
+			jumpAssoc->SetFinishCallback(FinishLaunchCB, this);
+		else
+			FinishLaunchCB(nil, this);
 		m_fRotationDest = m_fRotationCur;
 	}
 }
@@ -9214,10 +9220,13 @@ CPed::FinishLaunchCB(CAnimBlendAssociation *animAssoc, void *arg)
 		obstacle = ped;
 
 	if (obstacle) {
-		animAssoc->flags |= ASSOC_DELETEFADEDOUT;
+		if(animAssoc)
+			animAssoc->flags |= ASSOC_DELETEFADEDOUT;
 		CAnimBlendAssociation *handsCoverAssoc = CAnimManager::BlendAnimation(ped->GetClump(), ASSOCGRP_STD, ANIM_STD_HIT_WALL, 8.0f);
-		handsCoverAssoc->flags &= ~ASSOC_FADEOUTWHENDONE;
-		handsCoverAssoc->SetFinishCallback(FinishHitHeadCB, ped);
+		if(handsCoverAssoc){
+			handsCoverAssoc->flags &= ~ASSOC_FADEOUTWHENDONE;
+			handsCoverAssoc->SetFinishCallback(FinishHitHeadCB, ped);
+		}
 		ped->bIsLanding = true;
 		return;
 	}
